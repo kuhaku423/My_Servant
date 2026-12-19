@@ -1,0 +1,3322 @@
+//===== My Servant v0.3.30 ==========================================================
+//= Hand-written. Your companions (the app's population-engine companions) as characters you build yourself.
+//= A Servant is any companion in your party: char id 95000000 + its shell_index in cp_companion_persistence.
+//=
+//= 0.1.0: character creation (job, sex, name, hair style, hair colour, clothes colour) and manual stats.
+//= 0.1.1: Create makes a party when you have none (you lead it) and sets EXP to Even Share when the party is
+//=        only you and your companions.
+//= 0.1.2: EXP share by Servant instead (any level gap): your kills' EXP split evenly with your Servants on your
+//=        map; the party's own EXP share is set to Each Take so nothing is split twice.
+//= 0.2.0: Companions out without your party are dismissed (L_Bench). A party is required to create (no more automatic party). Idle spacing (L_Stroll + db/population_strategy.yml). Gear: put your equipment on a Servant from your bag, take its pieces back. Clothes colour left out of
+//=        creation (-1 = keep), still in Look.
+//= 0.3.2: Path (the 4th job it is headed for, srv_p<i>): chosen at creation (or in Look). The engine picks a branch
+//=        at random (1st -> 2nd, High 1st -> trans, Novice / High Novice rolls); L_Path (every 0.25 s) sees a class
+//=        that left the path and changes it to the path's class of the same stage (L_Flip). It also moves Taekwon,
+//=        Ninja and Gunslinger on at base 40 (the engine has no rule for them). Skill Reset costs 100,000z
+//=        (skreset). Carrying: weight 2000 + 30 x STR, 20 equipment pieces in its bag, 10 potion stacks, 10 ammo
+//=        stacks (L_Room); give puts your equipment / potions / ammo in its bag; the Items tab (items).
+//= 0.3.3: op status (Status tab): the Servant's status values by readparam + its weapons (ATK/MATK worked out by
+//=        the window).
+//= 0.3.4: Use tab (op use, srv_u<i>$): the skills a Servant casts, in your order, as Attack / Self Buff / Party Buff
+//=        (+ Player Priority). Servant casts them itself (L_Cast, unitskilluseid / unitskillusepos) and the engine's
+//=        own rotation is set to none for it: the engine casts in population_skill_db.yml's order and only skills of
+//=        that table, so it can't follow an order. How each skill is cast: npc/servant_cast.txt (tools/gen_cast.py).
+//=        skinfo also sends the skills it knows outside its job's tree (Skill Etc tab).
+//=
+//= Stats: the engine spends a companion's stat points by itself (pop_companion_spend_stat_points). Servant keeps
+//=   the build you set instead. Every 2 s, for each Servant in your party, its points are counted as
+//=   pool = StatusPoint + cost(1 -> current stats) + the free points Servant holds for it,
+//=   and the stats are put back on your build with statusup2 (no reset, so traits and the engine's extra
+//=   per-level points are kept). Points left over are held by Servant (StatusPoint is set to 0), so the engine
+//=   has nothing to spend. Stats are written to cp_companion_persistence at once, because the engine writes them
+//=   only when the level or the gear changes, and a recall would bring back old ones.
+//= Look: the engine writes hair / colours only when a companion is recruited, so Servant writes them itself
+//=   and puts them back on whenever they differ (a recall).
+//=
+//= Permanent char variables (on YOUR character), i = companion char id - 95000000:
+//=   srv_n<i>$  the Servant's name (a different name = another companion took the index: start over)
+//=   srv_t<i>$  your build "str,agi,vit,int,dex,luk,pow,sta,wis,spl,con,crt"   srv_f<i> / srv_g<i>  free (trait) points held
+//=   srv_l<i>   its base level
+//=   srv_k<i>$  look "hair,hair colour,clothes colour" ("" = not set by Servant)
+//=
+//= Window protocol:  @servant <req> <op> ...  ->  "@@reply <req> i/n <text>"   text = ok|... or err|<message>
+//=   list                                   -> ok|minHair,maxHair,minHc,maxHc,minCc,maxCc,party (0 none, 1 member, 2 leader)|<entry>;<entry>...|<home>;<home>...
+//=        home = cid,name,job,blv,jlv,sex,hair,hc,cc   (a Servant put away; summon <cid> brings it back)
+//=        entry = cid,name,job,blv,jlv,bexp per mille,jexp per mille,sex,hair,hc,cc,free,str..luk,maxstr..maxluk,
+//=                pow..crt,maxpow..maxcrt,free trait points
+//=   create <job> <sex 0|1> <hair> <hc> <cc> <lv1 0|1> <name...>   -> ok|<cid>   (lv1: start at base/job level 1)
+//=   stats <cid> <str> <agi> <vit> <int> <dex> <luk> {<pow> <sta> <wis> <spl> <con> <crt>}  -> ok|<free>,<free traits>
+//=   look <cid> <hair> <hc> <cc>                          -> ok|
+//=   gear <cid> / wear <cid> <your idx> / takeoff <cid> <its idx>   (see "Gear" in OnCmd)
+//=   0.3.2: list entry + ",path" (index 37), home + ",path" (index 9); create <job> <sex> <hair> <hc> <cc> <lv1> <path> <name...>;
+//=          path <cid> <4th job id|0>; skreset <cid>; give <cid> <your idx> {<amount>}; items <cid>; takeoff <cid> <idx> {<amount>}
+//=   srv_p<i>  its path (4th job id, 0 = none)      @srv_jc_<cid>  (temporary) the class L_Path saw last + 1
+//=   0.3.4: srv_u<i>$  Use tab "attack ids;self buff ids;party buff ids;player first 0|1" ("-" = none in a list;
+//=          "" = not set: the engine's own rotation); use <cid> <attack> <self> <party> <0|1>  /  use <cid> off
+//=          skinfo -> ok|<build>|<points>|<skills outside its tree "id:lv,...">|<srv_u>
+//= 0.3.5: srv_u<i>$ entries "id" or "id:lv" (lv to cast); use <cid> <a|s|p> <list> <player first> (one list at a time).
+//=        Points = a player's (statpoint.yml + trans / 4th-job bonus). Skills from outside its tree are taken away.
+//= 0.3.6: srv_cl<i> (job level of the class srv_cj<i>) is kept every 0.25 s (L_JobRec) and right before L_Flip's
+//=        jobchange, so a tier left by L_Path's own step (Super Novice 99 -> Expanded) keeps its last job level.
+//=        L_Exp repairs tiers that had to be full for L_Path's steps (SN 99, SG/SL 50, Expanded / SE / SR 70).
+//=        L_Skills / L_Flip: recalculatestat after changing skills (passives such as Faith counted at once).
+//=        status reply + "|<totals>" from lua/servant_stats.lua via the mod store ("" = no Lua data).
+//= 0.3.7: Modes, one per Servant (srv_m<i>): 0 Aggressive, 1 Passive, 2 Roam, 3 Support, 4 Nothing.
+//=        mode <cid> <0-4> -> ok|<mode>. list: header + ",<roaming allowed 0|1>", entry + ",<mode>" (index 38).
+//=        Roam = the engine's own "@companion roam <name> on|off" (needs Settings -> Population -> Companion
+//=        roaming); the row's roam column is read every 2 s (L_RoamSync), so the Companions window's Roam / Follow
+//=        and its Recall (which ends roaming) show here too. Each mode but Aggressive puts a marker status on the
+//=        Servant (L_Mode, statuses that do nothing): db/population_strategy.yml's rules read it (self_<status>).
+//=        L_Cast by mode: Nothing casts nothing, Support no attacks, Aggressive also attacks monsters within 12
+//=        cells of you, Roam any monster around itself. skreset also empties the Use lists.
+//= 0.3.8: Self Buff takes party buffs on one person too (servant_cast.txt kind p, shape 0: Blessing, Increase AGI,
+//=        Heal ...): cast on itself only (a heal below 70 % HP). Roam: the engine's party controller hands a roamer
+//=        monsters near YOU too (Attack stance: within 12 cells of you, kept when within 14 of it), so it trailed
+//=        you; db/population_strategy.yml now gives it the nearest monster within 9 cells of itself and walks it
+//=        away from one further off. L_Cast's Roam attacks: within 9 cells of itself.
+//= 0.3.10: @sdebug (test): what L_Cast does, in your chat (attack skills still didn't go off in 0.3.9).
+//= 0.3.9: L_Cast attacks: the walk is stopped first (rAthena unit_skilluse_id2: a PC that is walking with the target
+//=        out of range keeps the cast as a "step action" for the next cell, and the engine's next walk dropped it, so
+//=        a Servant on the move never cast), and after a buff the next look tries Attack first (buffs re-tried every
+//=        1.5 s could keep attacks from ever coming up). list entry + ",hp,maxhp,sp,maxsp,ap,maxap" (index 39-44).
+//= 0.3.18: Reset items, their shop and F_SrvReset removed (Sensei: odd behaviour); Reset Stats / Reset Skill
+//=        buttons on the Status page instead (op streset / skreset, 200,000 zeny each).
+//= 0.3.15: Reset items (Sensei): Servant Status Reset 72401 / Servant Skill Reset 72402 (db/item_db.yml,
+//=        System/itemInfo.lua), 200,000z each at Servant Supplies, izlude 152,147. Using one asks which Servant
+//=        (F_SrvReset) and OnItemReset does it; the window's skill Reset and "All to 1" buttons are gone. Snatcher (210)
+//=        and Mug (211) are never given to a Servant (L_Skills): their points stay in the build.
+//= 0.3.14: THE skill-build bug: npc_do_atcommand cuts a command's words at 127 characters and drops the rest of
+//=        the line, so the window's 150-character skb parts were lost (a big build arrived as scraps: wrong skills /
+//=        levels). Parts are now whole entries of at most 120; op use takes <pf> before the list, the list in words.
+//= 0.3.13: srv_sk (skill build) kept in parts (L_VGet / L_VSet): the server refuses a character variable of 255+
+//=        characters, so a big build (Super Novice line) was never saved and Undo showed the old one.
+//= 0.3.12: skc drops skills its job's tree doesn't have (a build kept from a job it had before) instead of refusing
+//=        the whole build; the window also leaves them out and doesn't count them as spent.
+//= 0.3.11: the real attack-skill bug: L_Cast picked the nearest monster with "best < 0 || ed[t] < ed[best]"; a script
+//=        evaluates both sides of || and ed[-1] (index out of range) ended the whole script, so whenever a monster
+//=        was in reach nothing was cast. Same pattern removed from skbuy / skills checks. EXP of a Servant's own kill
+//=        is shared evenly (L_KillShare). op vit (HP/SP/AP for the bars under them in the game). Use lists:
+//=        Self / Party up to 20, stored over srv_u<i>$ + srv_ux<i>$ (L_UGet / L_USet).
+//= 0.3.28: Skill Essence (Servant TODO 9): ess / esup (see OnCmd), srv_es<i>$, npc/servant_essence.txt
+//=        (tools/gen_essence.py). skinfo + "|<Skill Essence on 0|1>".
+//= 0.3.29: skinfo's Etc list and the Use lists (L_UseQ) also take skills from gear / cards (flag 1 or 10+).
+//= 0.3.30: Persona (Sensei): each Servant speaks its own lines (unittalk, over its head and in chat as "Name : line").
+//=        srv_pe<i> 1 Tsundere, 2 Mesugaki, 3 Loyal Maid, 4 Cool (0 = none: a Servant made before 0.3.30 picks one
+//=        once, op persona); chosen at create, never changed. On YOUR character: srv_plang 0 English (default) /
+//=        1 Thai, srv_pfq 0 Normal (default), 1 Off, 2 Low, 3 High. Lines: npc/servant_persona.txt, GENERATED by
+//=        tools/gen_persona.py from PERSONA-LINES.md. Events (L_Talk event numbers): 1 it appears (not seen for 60 s),
+//=        2 idle (every 60-150 s, no monster within 9 cells), 3 a new buff (list .psc) it didn't cast itself, 60 %,
+//=        4 your base level up (OnPCBaseLvUpEvent), 5 you die (OnPCDieEvent) - 1 or 2 Servants on
+//=        your map -, 6 its base level up, 7 its HP under 25 % (again once it is over 50 %). After a line, that event waits 15-30 s for that
+//=        Servant (Sensei 21:25: no wait across events); Cool's chances / 3; Low / 2; High x 1.5.
+//=        create ... <path> <persona> <name...>; persona <cid> <1-4>; talk <lang 0|1> <freq 0-3>.
+//=        list: header + ",<lang>,<freq>" (index 8, 9), entry + ",<persona>" (index 45), home + ",<persona>" (index 10).
+//================================================================================
+
+-	script	Servant	-1,{
+	end;
+
+OnInit:
+	.base = 95000000;	// POPULATION_ENGINE_CHAR_ID_BASE
+	bindatcmd "servant", strnpcinfo(3) + "::OnCmd", 0, 99;
+	// 0.3.30 Persona: buffs someone else can put on a Servant (event 3)
+	setarray .psc[0], SC_BLESSING, SC_INCREASEAGI, SC_KYRIE, SC_MAGNIFICAT, SC_GLORIA, SC_ANGELUS, SC_ASSUMPTIO,
+		SC_IMPOSITIO, SC_SUFFRAGIUM, SC_ADRENALINE, SC_ADRENALINE2, SC_WEAPONPERFECTION, SC_OVERTHRUST, SC_MAXOVERTHRUST,
+		SC_PROVIDENCE, SC_SECRAMENT, SC_RENOVATIO, SC_LAUDAAGNUS, SC_LAUDARAMUS, SC_EXPIATIO, SC_WINDWALK, SC_DEFENDER,
+		SC_DUPLELIGHT, SC_COMPETENTIA, SC_RELIGIO, SC_BENEDICTUM, SC_ODINS_POWER, SC_SPIRIT,
+		SC_EPICLESIS, SC_A_VITA, SC_A_TELUM, SC_PRE_ACIES;
+	// 0.3.26 (Sensei): test commands for GM accounts only (level 99)
+	bindatcmd "sblvl", strnpcinfo(3) + "::OnTestB", 99, 99;	// test commands (see L_Test)
+	bindatcmd "sjlvl", strnpcinfo(3) + "::OnTestJ", 99, 99;
+	bindatcmd "sjob", strnpcinfo(3) + "::OnTestC", 99, 99;
+	bindatcmd "sdebug", strnpcinfo(3) + "::OnTestD", 99, 99;
+	// 0.3.21 (Sensei): quest skills (skill_db "Finish Quest") come free with their job's tree, no points
+	$@srv_quest$ = ",144,145,146,147,148,149,150,151,152,153,154,155,156,157,238,1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,1011,1012,1013,1014,1015,1016,1017,1018,1019,";
+	// Paths: the class at each stage on the way to a 4th job, -1 = no such stage on that line.
+	// Stages (L_Stage): Novice, 1st, 2nd, High Novice, High 1st, trans, 3rd, 4th. The engine's ladder is
+	// population_engine.cpp kPopJobAdvanceTable (2nd -> trans only by a rebirth; Star Gladiator -> Sky Emperor ...).
+	setd "$@srv_path_4252$", "0,1,7,4001,4002,4008,4054,4252";	// Dragon Knight
+	setd "$@srv_path_4258$", "0,1,14,4001,4002,4015,4066,4258";	// Imperial Guard
+	setd "$@srv_path_4255$", "0,2,9,4001,4003,4010,4055,4255";	// Arch Mage
+	setd "$@srv_path_4261$", "0,2,16,4001,4003,4017,4067,4261";	// Elemental Master
+	setd "$@srv_path_4257$", "0,3,11,4001,4004,4012,4056,4257";	// Windhawk
+	setd "$@srv_path_4263$", "0,3,19,4001,4004,4020,4068,4263";	// Troubadour (male)
+	setd "$@srv_path_4264$", "0,3,20,4001,4004,4021,4069,4264";	// Trouvere (female)
+	setd "$@srv_path_4256$", "0,4,8,4001,4005,4009,4057,4256";	// Cardinal
+	setd "$@srv_path_4262$", "0,4,15,4001,4005,4016,4070,4262";	// Inquisitor
+	setd "$@srv_path_4253$", "0,5,10,4001,4006,4011,4058,4253";	// Meister
+	setd "$@srv_path_4259$", "0,5,18,4001,4006,4019,4071,4259";	// Biolo
+	setd "$@srv_path_4254$", "0,6,12,4001,4007,4013,4059,4254";	// Shadow Cross
+	setd "$@srv_path_4260$", "0,6,17,4001,4007,4018,4072,4260";	// Abyss Chaser
+	setd "$@srv_path_4302$", "0,4046,4047,-1,-1,-1,4239,4302";	// Sky Emperor (Star Emperor at the 3rd stage)
+	setd "$@srv_path_4303$", "0,4046,4049,-1,-1,-1,4240,4303";	// Soul Ascetic (Soul Reaper at the 3rd stage)
+	setd "$@srv_path_4304$", "0,25,4211,-1,-1,-1,-1,4304";		// Shinkiro (male)
+	setd "$@srv_path_4305$", "0,25,4212,-1,-1,-1,-1,4305";		// Shiranui (female)
+	setd "$@srv_path_4306$", "0,24,4215,-1,-1,-1,-1,4306";		// Night Watch
+	setd "$@srv_path_4307$", "0,23,-1,-1,-1,-1,4190,4307";		// Hyper Novice (Super Novice, Expanded Super Novice)
+	setd "$@srv_path_4308$", "-1,4218,-1,-1,-1,-1,-1,4308";		// Spirit Handler
+	// Status points a character has from base level 1 to n (db/re/statpoint.yml), $@srv_sp[n]
+	setarray $@srv_sp[0], 0, 48, 51, 54, 57, 60, 64, 68, 72, 76, 80, 85, 90, 95, 100, 105, 111, 117, 123, 129, 135, 142, 149, 156, 163, 170, 178, 186, 194, 202, 210, 219, 228, 237, 246, 255, 265, 275, 285, 295, 305, 316, 327, 338, 349, 360, 372, 384, 396, 408, 420, 433, 446, 459, 472, 485, 499, 513, 527, 541, 555, 570, 585, 600, 615, 630, 646, 662, 678, 694, 710, 727, 744, 761, 778, 795, 813, 831, 849, 867, 885, 904, 923, 942, 961, 980, 1000, 1020, 1040, 1060, 1080, 1101, 1122, 1143, 1164, 1185, 1207, 1229, 1251, 1273, 1295, 1318, 1341, 1364, 1387, 1410, 1433, 1456, 1479, 1502, 1525, 1549, 1573, 1597, 1621, 1645, 1669, 1693, 1717, 1741, 1765, 1790, 1815, 1840, 1865, 1890, 1915, 1940, 1965, 1990, 2015, 2041, 2067, 2093, 2119, 2145, 2171, 2197, 2223, 2249, 2275, 2302, 2329, 2356, 2383, 2410, 2437, 2464, 2491, 2518, 2545, 2573, 2601, 2629, 2657, 2685, 2713, 2741, 2770, 2799, 2828, 2857, 2886, 2915, 2944, 2974, 3004, 3034, 3064, 3094, 3124, 3154, 3185, 3216, 3247, 3278, 3309, 3340, 3371, 3403, 3435, 3467, 3499, 3531, 3563, 3595, 3628, 3661, 3694, 3727, 3760, 3793, 3826, 3860, 3894, 3928, 3962, 3996, 4030, 4064, 4099;
+	// 0.3.5: trait points a character has from base level 1 to n (db/re/statpoint.yml TraitPoints; 0 up to 200), $@srv_tp[n]
+	setarray $@srv_tp[201], 3, 6, 9, 12, 19, 22, 25, 28, 31, 38, 41, 44, 47, 50, 57, 60, 63, 66, 69, 76, 79, 82, 85, 88, 95, 98, 101, 104, 107, 114, 117, 120, 123, 126, 133, 136, 139, 142, 145, 152, 155, 158, 161, 164, 171, 174, 177, 180, 183, 190, 193, 196, 199, 202, 209, 212, 215, 218, 221, 228, 231, 234, 237, 240, 247, 250, 253, 256, 259, 266, 269, 272, 275, 278, 285;
+	initnpctimer;
+	end;
+
+// Test commands, for a Servant in your party (name last; with one Servant out it can be left out):
+//   @sblvl <+/-n> {name}   base level up/down     @sjlvl <+/-n> {name}   job level up/down
+//   @sjob <job id or name> {name}   change its job (job name as in jobname(), spaces as _ ; e.g. Lord_Knight)
+//   @sdebug   on / off: what each Servant casts or why not, in your chat (0.3.10)
+OnTestB:
+	.@what = 1;
+	goto L_Test;	// goto, not callsub: a callsub starts new .@ variables and .@atcmd_parameters$ would be gone
+OnTestJ:
+	.@what = 2;
+	goto L_Test;	// goto, not callsub: a callsub starts new .@ variables and .@atcmd_parameters$ would be gone
+OnTestC:
+	.@what = 3;
+	goto L_Test;	// goto, not callsub: a callsub starts new .@ variables and .@atcmd_parameters$ would be gone
+// 0.3.10 @sdebug: on / off, lines in your chat on what each Servant's casting does (L_Cast)
+OnTestD:
+	@srv_dbg = !@srv_dbg;
+	dispbottom "Servant debug " + (@srv_dbg ? "on" : "off") + ".";
+	end;
+
+// The keeper: one timer for everyone. addrid runs the rest once per player online; companions are players too
+// and are skipped. Flag 1: not a player busy in another script (an NPC dialog); they are seen 2 s later.
+// Every 0.25 s: a Servant that just came out (a summon, a login, a warp) gets its skill levels back at once and for
+// 2 s after, before it can cast much with the full set the engine gives every companion when it appears.
+OnTimer250:
+OnTimer500:
+OnTimer750:
+OnTimer1000:
+OnTimer1250:
+OnTimer1500:
+OnTimer1750:
+	addrid 0, 1;
+	if (getcharid(0) >= .base)
+		end;
+	if (!getcharid(1))
+		end;
+	callsub L_Fast;
+	end;
+
+OnTimer2000:
+	initnpctimer;
+	addrid 0, 1;
+	if (getcharid(0) >= .base)
+		end;
+	callsub L_Bench;
+	if (!getcharid(1))
+		end;
+	freeloop(1);
+	callsub L_Party;
+	callsub L_RoamSync;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		callsub L_Keep, @srv_c[.@k], "";
+		callsub L_Look, @srv_c[.@k];
+		callsub L_Exp, @srv_c[.@k];
+		callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
+		callsub L_UseQ, @srv_c[.@k];
+	}
+	callsub L_Stroll;
+	// Servant shares the EXP itself (OnNPCKillEvent), so the party's own share must be Each Take, or it is split twice.
+	if (@srv_cnt && @srv_real == 1 && @srv_et != getcharid(1) && getpartyleader(getcharid(1), 2) == getcharid(0)) {
+		party_changeoption getcharid(1), 0, 0;
+		@srv_et = getcharid(1);
+	}
+	callsub L_Snap;
+	freeloop(0);
+	end;
+
+OnPCLoginEvent:
+	if (getcharid(0) < .base)
+		callsub L_Snap;
+	end;
+
+// 0.3.30 Persona: your level up / your death, said by 1 or 2 of your Servants on your map
+OnPCBaseLvUpEvent:
+	.@ev = 4;
+	goto L_PEv;
+OnPCDieEvent:
+	.@ev = 5;
+L_PEv:
+	if (getcharid(0) >= .base || !getcharid(1))
+		end;
+	callsub L_Party;
+	.@m$ = strcharinfo(3);
+	.@n = 0;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		.@c = @srv_c[.@k];
+		if (getd("srv_pe" + (.@c - .base)) < 1 || readparam(Hp, .@c) <= 0 || strcharinfo(3, .@c) != .@m$)
+			continue;
+		.@cand[.@n] = .@c;
+		.@n++;
+	}
+	.@want = rand(1, 2);
+	for (.@q = 0; .@q < .@want && .@n > 0; .@q++) {
+		.@r = rand(.@n);
+		callsub L_Talk, .@cand[.@r], .@ev, 1, BaseLevel;
+		.@cand[.@r] = .@cand[.@n - 1];
+		.@n--;
+	}
+	end;
+
+// EXP share: what you got for a kill is split evenly between you and your Servants on your map (alive), whatever
+// their level. Only in a party of you and your companions (with other players the game's own rules apply).
+// What you got = your EXP now minus the snapshot taken at the last kill or tick (mob_dead gives the EXP before it
+// runs this event, in the same call, so nothing else gets in between). Your part is taken back with BaseExp/JobExp;
+// theirs is given with getexp (which multiplies by quest_exp_rate, so that is divided out first).
+OnNPCKillEvent:
+	if (getcharid(0) >= .base)
+		end;
+	.@bg = callsub(L_Gain, 0);
+	.@jg = callsub(L_Gain, 1);
+	if (getcharid(1) == 0 || (.@bg <= 0 && .@jg <= 0)) {
+		callsub L_Snap;
+		end;
+	}
+	callsub L_Party;
+	.@n = 0;
+	if (@srv_real == 1) {
+		.@m$ = strcharinfo(3);
+		for (.@k = 0; .@k < @srv_cnt; .@k++) {
+			if (strcharinfo(3, @srv_c[.@k]) == .@m$ && readparam(Hp, @srv_c[.@k]) > 0) {
+				.@sv[.@n] = @srv_c[.@k];
+				.@n++;
+			}
+		}
+	}
+	.@qr = getbattleflag("quest_exp_rate");
+	if (.@n > 0 && .@qr > 0) {
+		.@bs = max(0, .@bg) / (.@n + 1);
+		.@js = max(0, .@jg) / (.@n + 1);
+		if (.@bs > 0)
+			BaseExp = max(0, BaseExp - min(BaseExp, .@bs * .@n));
+		if (.@js > 0)
+			JobExp = max(0, JobExp - min(JobExp, .@js * .@n));
+		if (.@bs > 0 || .@js > 0) {
+			for (.@k = 0; .@k < .@n; .@k++) {
+				// a 1st job (the game moves it on at base 40 whatever its job level): base x0.5, job x2.2 until
+				// its job level is full, so it gets there about when it reaches base 40 (Sensei's numbers)
+				.@b = .@bs;
+				.@j = .@js;
+				.@cl = readparam(Class, .@sv[.@k]);
+				if (((.@cl >= 1 && .@cl <= 6) || (.@cl >= 4002 && .@cl <= 4007)) && readparam(JobLevel, .@sv[.@k]) < 50) {
+					.@b = .@bs / 2;
+					.@j = .@js * 22 / 10;
+				}
+				getexp .@b * 100 / .@qr, .@j * 100 / .@qr, .@sv[.@k];
+				callsub L_KSnap, .@sv[.@k];	// 0.3.11: not its own kill
+			}
+		}
+	}
+	callsub L_Snap;
+	end;
+
+OnCmd:
+	freeloop(1);
+	.@req = atoi(.@atcmd_parameters$[0]);
+	if (.@req <= 0)
+		end;
+	.@op$ = .@atcmd_parameters$[1];
+	if (getcharid(0) >= .base)
+		end;
+
+	// 0.3.11: HP / SP / AP of your Servants that are out, for the bars under them in the game
+	// "ok|cid,hp,maxhp,sp,maxsp,ap,maxap;..."
+	if (.@op$ == "vit") {
+		callsub L_Party;
+		.@out$ = "";
+		for (.@k = 0; .@k < @srv_cnt; .@k++) {
+			.@c = @srv_c[.@k];
+			if (readparam(MaxHp, .@c) <= 0)
+				continue;
+			.@out$ += (.@out$ != "" ? ";" : "") + .@c + "," + readparam(Hp, .@c) + "," + readparam(MaxHp, .@c) + "," + readparam(Sp, .@c)
+				+ "," + readparam(MaxSp, .@c) + "," + readparam(Ap, .@c) + "," + readparam(MaxAp, .@c);
+		}
+		callsub L_Reply, .@req, "ok|" + .@out$;
+		end;
+	}
+	if (.@op$ == "list") {
+		.@out$ = "ok|" + getbattleflag("min_hair_style") + "," + getbattleflag("max_hair_style") + ","
+			+ getbattleflag("min_hair_color") + "," + getbattleflag("max_hair_color") + ","
+			+ getbattleflag("min_cloth_color") + "," + getbattleflag("max_cloth_color") + ","
+			+ (getcharid(1) == 0 ? 0 : (getpartyleader(getcharid(1), 2) == getcharid(0) ? 2 : 1)) + ","
+			+ (getbattleflag("population_engine_companion_roam") ? 1 : 0) + "," + srv_plang + "," + srv_pfq + "|";
+		if (getcharid(1))
+			callsub L_Party;
+		else
+			@srv_cnt = 0;
+		setarray .@sp[0], bStr, bAgi, bVit, bInt, bDex, bLuk;
+		for (.@k = 0; .@k < @srv_cnt; .@k++) {
+			.@cid = @srv_c[.@k];
+			.@i = .@cid - .base;
+			callsub L_Keep, .@cid, "";
+			.@nm$ = strcharinfo(0, .@cid);
+			.@nm$ = replacestr(replacestr(replacestr(.@nm$, ",", " "), ";", " "), "|", " ");
+			.@nb = readparam(NextBaseExp, .@cid);
+			.@nj = readparam(NextJobExp, .@cid);
+			.@be = 0;
+			.@je = 0;
+			// (not with ?: : a script's ?: works out both sides, and .@nb / 1000 is 0 below level ~10)
+			if (.@nb >= 1000000)
+				.@be = readparam(BaseExp, .@cid) / (.@nb / 1000);
+			else if (.@nb > 0)
+				.@be = readparam(BaseExp, .@cid) * 1000 / .@nb;
+			// (not with ?: : a script's ?: works out both sides, and .@nj / 1000 is 0 below level ~10)
+			if (.@nj >= 1000000)
+				.@je = readparam(JobExp, .@cid) / (.@nj / 1000);
+			else if (.@nj > 0)
+				.@je = readparam(JobExp, .@cid) * 1000 / .@nj;
+			.@e$ = .@cid + "," + .@nm$ + "," + readparam(Class, .@cid) + "," + readparam(BaseLevel, .@cid) + ","
+				+ readparam(JobLevel, .@cid) + "," + min(1000, .@be) + "," + min(1000, .@je) + "," + readparam(Sex, .@cid) + ","
+				+ getlook(LOOK_HAIR, .@cid) + "," + getlook(LOOK_HAIR_COLOR, .@cid) + "," + getlook(LOOK_CLOTHES_COLOR, .@cid) + ","
+				+ getd("srv_f" + .@i);
+			for (.@s = 0; .@s < 6; .@s++)
+				.@e$ += "," + readparam(.@sp[.@s], .@cid);
+			// The highest each stat can go for its job: raise it as far as the server allows, read it, put it back.
+			for (.@s = 0; .@s < 6; .@s++) {
+				.@v = readparam(.@sp[.@s], .@cid);
+				statusup2 .@sp[.@s], 1000, .@cid;
+				.@m = readparam(.@sp[.@s], .@cid);
+				if (.@m != .@v)
+					statusup2 .@sp[.@s], .@v - .@m, .@cid;
+				.@e$ += "," + .@m;
+			}
+			// Trait stats (4th jobs): values, highest for its job (same probe), free trait points.
+			setarray .@tp[0], bPow, bSta, bWis, bSpl, bCon, bCrt;
+			for (.@s = 0; .@s < 6; .@s++)
+				.@e$ += "," + readparam(.@tp[.@s], .@cid);
+			for (.@s = 0; .@s < 6; .@s++) {
+				.@v = readparam(.@tp[.@s], .@cid);
+				traitstatusup2 .@tp[.@s], 1000, .@cid;
+				.@m = readparam(.@tp[.@s], .@cid);
+				if (.@m != .@v)
+					traitstatusup2 .@tp[.@s], .@v - .@m, .@cid;
+				.@e$ += "," + .@m;
+			}
+			.@e$ += "," + getd("srv_g" + .@i) + "," + getd("srv_p" + .@i) + "," + getd("srv_m" + .@i);
+			// 0.3.9: HP / SP / AP bars
+			.@e$ += "," + readparam(Hp, .@cid) + "," + readparam(MaxHp, .@cid) + "," + readparam(Sp, .@cid) + "," + readparam(MaxSp, .@cid)
+				+ "," + readparam(Ap, .@cid) + "," + readparam(MaxAp, .@cid);
+			.@e$ += "," + getd("srv_pe" + .@i);	// 0.3.30 Persona (index 45)
+			.@out$ += (.@k ? ";" : "") + .@e$;
+		}
+		// Servants at home (put away, or not out): the companions Servant has looked after that are not out now.
+		.@out$ += "|";
+		.@n = query_sql("SELECT `shell_index`, `name`, `job_id`, `base_level`, `job_level`, `sex`, `hair_style`, `hair_color`, `cloth_color`"
+			+ " FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3) + " AND `owner_char_id` IN (0, " + getcharid(0) + ")"
+			+ " ORDER BY `shell_index`", .@hi, .@hn$, .@hj, .@hb, .@hl, .@hs, .@hh, .@hhc, .@hcc);
+		.@m = 0;
+		for (.@k = 0; .@k < .@n; .@k++) {
+			.@c = .base + .@hi[.@k];
+			if (isloggedin(.@c, .@c) || getd("srv_n" + .@hi[.@k] + "$") != .@hn$[.@k])
+				continue;
+			.@nm$ = replacestr(replacestr(replacestr(.@hn$[.@k], ",", " "), ";", " "), "|", " ");
+			// 0.3.30: the look Servant keeps (srv_k), not the row's: the engine writes hair / colours only at the draft
+			// (Sensei: a Servant at home showed another hair and colours)
+			.@lk$ = getd("srv_k" + .@hi[.@k] + "$");
+			if (.@lk$ != "") {
+				deletearray .@lv$;
+				explode(.@lv$, .@lk$, ",");
+				if (getarraysize(.@lv$) >= 3) {
+					.@hh[.@k] = atoi(.@lv$[0]);
+					.@hhc[.@k] = atoi(.@lv$[1]);
+					if (atoi(.@lv$[2]) >= 0)
+						.@hcc[.@k] = atoi(.@lv$[2]);
+				}
+			}
+			.@out$ += (.@m ? ";" : "") + .@c + "," + .@nm$ + "," + .@hj[.@k] + "," + .@hb[.@k] + "," + .@hl[.@k] + "," + .@hs[.@k]
+				+ "," + .@hh[.@k] + "," + .@hhc[.@k] + "," + .@hcc[.@k] + "," + getd("srv_p" + .@hi[.@k]) + "," + getd("srv_pe" + .@hi[.@k]);
+			.@m++;
+		}
+		callsub L_Reply, .@req, .@out$;
+		end;
+	}
+
+	// rest <cid>: put an out Servant away (home), everything kept.
+	// depart <cid>: delete it for good; first everything it wears or carries comes to your bag.
+	if (.@op$ == "rest" || .@op$ == "depart") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		// 0.3.30 (Sensei): Depart a Servant at home (not out). The engine's "@companion remove" deletes its row; it
+		// refuses while the row still holds gear you gave it or things in its bag (it can't hand those back from home).
+		if (.@op$ == "depart" && .@i > 0 && !isloggedin(.@cid, .@cid)) {
+			if (query_sql("SELECT `name` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+					+ " AND `owner_char_id` IN (0, " + getcharid(0) + ") AND `shell_index` = " + .@i, .@hn$) < 1) {
+				callsub L_Reply, .@req, "err|That Servant is not yours.";
+				end;
+			}
+			atcommand "@companion remove " + .@hn$;
+			if (query_sql("SELECT `id` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+					+ " AND `shell_index` = " + .@i, .@row) > 0) {
+				callsub L_Reply, .@req, "err|The game did not delete it (it still has your gear or things in its bag?). Its reason is in your chat box.";
+				end;
+			}
+			goto L_DepartClear;
+		}
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not out in your party (summon it first).";
+			end;
+		}
+		.@nm$ = strcharinfo(0, .@cid);
+		if (.@op$ == "rest") {
+			setd "@srv_bh_" + .@cid, gettimetick(2) + 30;
+			atcommand "@companion dismiss " + .@nm$;
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		// Everything it has, to you. Room first: weight and free slots for all of it.
+		getinventorylist .@cid;
+		.@n1 = getvar(@inventorylist_count, .@cid);
+		.@w = 0;
+		for (.@q = 0; .@q < .@n1; .@q++)
+			.@w += getiteminfo(getvar(@inventorylist_id[.@q], .@cid), ITEMINFO_WEIGHT) * getvar(@inventorylist_amount[.@q], .@cid);
+		getinventorylist();
+		if (.@n1 > 0 && (Weight + .@w > MaxWeight || @inventorylist_count + .@n1 > MAX_INVENTORY)) {
+			callsub L_Reply, .@req, "err|" + .@nm$ + "'s things don't fit in your bag (weight or slots). Make room first.";
+			end;
+		}
+		getinventorylist .@cid;
+		for (.@q = 0; .@q < .@n1; .@q++)
+			callsub L_Give, .@cid, .@q, getvar(@inventorylist_amount[.@q], .@cid);
+		getinventorylist .@cid;
+		if (getvar(@inventorylist_count, .@cid) > 0) {
+			callsub L_Reply, .@req, "err|Not everything came back, so " + .@nm$ + " stays. Look at its Gear tab.";
+			end;
+		}
+		atcommand "@companion remove " + .@nm$;
+		if (query_sql("SELECT `id` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+				+ " AND `shell_index` = " + .@i + " AND `name` = '" + escape_sql(.@nm$) + "'", .@row) > 0) {
+			callsub L_Reply, .@req, "err|The game did not delete it. Its reason is in your chat box.";
+			end;
+		}
+L_DepartClear:
+		setd "srv_n" + .@i + "$", "";
+		setd "srv_t" + .@i + "$", "";
+		setd "srv_f" + .@i, 0;
+		setd "srv_g" + .@i, 0;
+		setd "srv_l" + .@i, 0;
+		setd "srv_k" + .@i + "$", "";
+		setd "srv_e" + .@i + "$", "";
+		callsub L_VSet, "srv_sk", .@i, "";
+		callsub L_VSet, "srv_es", .@i, "";	// 0.3.28
+		setd "srv_h" + .@i + "$", "";
+		setd "srv_bp" + .@i + "$", "";
+		setd "srv_hv" + .@i, 2;	// 0.3.21: tier records in the merged layout (L_HMig)
+		callsub L_USet, .@i, "";
+		setd "srv_cj" + .@i, 0;
+		setd "srv_p" + .@i, 0;
+		setd "srv_m" + .@i, 0;
+		setd "srv_pe" + .@i, 0;	// 0.3.30
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+
+	// rebirth <cid>: the game's rebirth for a 2nd job at base 99 / job 50, 1,275,000z: High Novice at level 1/1, stats
+	// back to 1 with the rebirth's status points (resetlvl 1, as npc/jobs/valkyrie.txt), what it wears goes into its
+	// bag. Its skill build, stats build, bought points and tier job levels start over. The engine then moves it on
+	// (High Novice -> a High 1st job, High 1st -> trans at base 40) and L_Path keeps that on its path.
+	if (.@op$ == "rebirth") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		callsub L_Party;
+		.@k = inarray(@srv_c, .@cid);
+		if (getcharid(1) == 0 || .@k < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		.@cls = readparam(Class, .@cid);
+		if (.@cls < 7 || .@cls > 22 || readparam(BaseLevel, .@cid) < 99 || readparam(JobLevel, .@cid) < 50) {
+			callsub L_Reply, .@req, "err|Only a 2nd job at base level 99 and job level 50 can be reborn.";
+			end;
+		}
+		if (Zeny < 1275000) {
+			callsub L_Reply, .@req, "err|A rebirth costs 1,275,000 zeny.";
+			end;
+		}
+		.@nm$ = strcharinfo(0, .@cid);
+		jobchange 4001, -1, .@cid;
+		if (readparam(Class, .@cid) != 4001) {
+			callsub L_Reply, .@req, "err|The game refused the rebirth. Nothing was paid.";
+			end;
+		}
+		Zeny -= 1275000;
+		resetlvl 1, .@cid;
+		set BaseExp, 0, .@cid;
+		set JobExp, 0, .@cid;
+		setd "srv_t" + .@i + "$", "";
+		setd "srv_f" + .@i, 0;
+		setd "srv_g" + .@i, 0;
+		setd "srv_l" + .@i, 1;
+		setd "srv_e" + .@i + "$", "";
+		callsub L_VSet, "srv_sk", .@i, "-";
+		setd "srv_h" + .@i + "$", "";
+		setd "srv_bp" + .@i + "$", "";
+		setd "srv_hv" + .@i, 2;	// 0.3.21: tier records in the merged layout (L_HMig)
+		setd "srv_cj" + .@i, 4001;
+		setd "srv_cl" + .@i, 1;
+		setd "@srv_jc_" + .@cid, 4001 + 1;
+		// (0.3.5: no SQL; resetlvl changes its levels, so the engine saves the new job with them)
+		callsub L_Keep, .@cid, "";
+		callsub L_Skills, .@cid, @srv_a[.@k];
+		callsub L_Relist, .@cid;
+		dispbottom "Servant: " + .@nm$ + " is reborn as a High Novice (1,275,000z).";
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+
+	// summon <cid>: bring a Servant at home back into your party (the game's own "@companion summon").
+	// 0.3.30 Persona. persona <cid> <1-4>: only for a Servant that has none (made before 0.3.30), once.
+	// talk <lang 0 English|1 Thai> <freq 0 Normal|1 Off|2 Low|3 High>: for all your Servants.
+	if (.@op$ == "persona") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		.@pe = atoi(.@atcmd_parameters$[3]);
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		if (getd("srv_pe" + .@i) > 0) {
+			callsub L_Reply, .@req, "err|Its Persona is set for good.";
+			end;
+		}
+		if (.@pe < 1 || .@pe > 4) {
+			callsub L_Reply, .@req, "err|Choose its Persona.";
+			end;
+		}
+		setd "srv_pe" + .@i, .@pe;
+		callsub L_Reply, .@req, "ok|" + .@pe;
+		end;
+	}
+	if (.@op$ == "talk") {
+		.@lg = atoi(.@atcmd_parameters$[2]);
+		.@fq = atoi(.@atcmd_parameters$[3]);
+		if (.@lg < 0 || .@lg > 1 || .@fq < 0 || .@fq > 3) {
+			callsub L_Reply, .@req, "err|Bad setting.";
+			end;
+		}
+		srv_plang = .@lg;
+		srv_pfq = .@fq;
+		callsub L_Reply, .@req, "ok|" + .@lg + "," + .@fq;
+		end;
+	}
+
+	if (.@op$ == "summon") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (!getcharid(1)) {
+			callsub L_Reply, .@req, "err|Make a party first (/organize <name>), then summon.";
+			end;
+		}
+		if (query_sql("SELECT `name` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+				+ " AND `owner_char_id` IN (0, " + getcharid(0) + ") AND `shell_index` = " + .@i, .@sn$) < 1) {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		if (isloggedin(.@cid, .@cid)) {
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		setd "@srv_bh_" + .@cid, 0;
+		atcommand "@companion summon " + .@sn$;	// its answer (or why not) goes to your chat box
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+
+	if (.@op$ == "create") {
+		.@job = atoi(.@atcmd_parameters$[2]);
+		.@sex = atoi(.@atcmd_parameters$[3]);
+		.@h = atoi(.@atcmd_parameters$[4]);
+		.@hc = atoi(.@atcmd_parameters$[5]);
+		.@cc = atoi(.@atcmd_parameters$[6]);
+		.@lv1 = atoi(.@atcmd_parameters$[7]);
+		.@path = atoi(.@atcmd_parameters$[8]);
+		.@pe = atoi(.@atcmd_parameters$[9]);	// 0.3.30 Persona 1-4
+		.@name$ = "";
+		for (.@p = 10; .@p < .@atcmd_numparameters; .@p++)
+			.@name$ += (.@p > 10 ? " " : "") + .@atcmd_parameters$[.@p];
+		if (.@pe < 1 || .@pe > 4) {
+			callsub L_Reply, .@req, "err|Choose its Persona.";
+			end;
+		}
+		// its path (the 4th job it is headed for): the job it starts as has to be on it
+		.@pc$ = getd("$@srv_path_" + .@path + "$");
+		if (.@pc$ == "") {
+			callsub L_Reply, .@req, "err|Choose its path (the 4th job it is headed for).";
+			end;
+		}
+		explode(.@ch$, .@pc$, ",");
+		for (.@q = 0; .@q < 8; .@q++)
+			.@ch[.@q] = atoi(.@ch$[.@q]);
+		if (inarray(.@ch, .@job) < 0) {
+			callsub L_Reply, .@req, "err|" + jobname(.@job) + " is not on the way to " + jobname(.@path) + ".";
+			end;
+		}
+		.@len = getstrlen(.@name$);
+		if (.@len < 2 || .@len > 23) {
+			callsub L_Reply, .@req, "err|The name needs 2 to 23 letters.";
+			end;
+		}
+		.@ok$ = "abcdefghijklmnopqrstuvwxyz0123456789 _-.";
+		for (.@p = 0; .@p < .@len; .@p++) {
+			if (!compare(.@ok$, charat(.@name$, .@p))) {
+				callsub L_Reply, .@req, "err|Use only English letters, digits, spaces, _ - and . in the name.";
+				end;
+			}
+		}
+		// The draft command reads m, f, male or female as the first word of the name as the sex.
+		explode(.@w$, .@name$, " ");
+		.@w0$ = strtolower(.@w$[0]);
+		if (.@w0$ == "m" || .@w0$ == "f" || .@w0$ == "male" || .@w0$ == "female") {
+			callsub L_Reply, .@req, "err|The name can't start with the word " + .@w$[0] + ".";
+			end;
+		}
+		// A party is needed (Servant used to make one; the char server's answer came too late and the name clashed).
+		if (!getcharid(1)) {
+			callsub L_Reply, .@req, "err|Make a party first (/organize <name>), then create.";
+			end;
+		}
+		if (getpartyleader(getcharid(1), 2) != getcharid(0)) {
+			callsub L_Reply, .@req, "err|Only the party leader can make a Servant.";
+			end;
+		}
+		if (query_sql("SELECT `shell_index` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+				+ " AND `name` = '" + escape_sql(.@name$) + "' LIMIT 1", .@dup) > 0) {
+			callsub L_Reply, .@req, "err|You already have a companion called " + .@name$ + ".";
+			end;
+		}
+		// Novice: "@companion draft" reads job id 0 as "unknown job" (its parser uses 0 for "not a number", and the
+		// name Novice resolves to 0 too), so the game can't draft one. Servant drafts a Swordsman and makes it a
+		// Novice afterwards (jobchange), at level 1 only: from base 10 the game rolls a 1st job for a Novice at once.
+		// 0.3.30: no Novice start any more. The engine skips a row with job_id 0 when it brings companions back
+		// (population_engine_recall_companions: "if (index_ == 0 || job_id == 0) continue;"), so a Novice could never
+		// be summoned again after Rest / a relog (Sensei's Ai).
+		if (.@job == 0) {
+			callsub L_Reply, .@req, "err|A Servant can't start as a Novice (the game can't bring a Novice back once it goes home). Start as a 1st job.";
+			end;
+		}
+		// 0.3.30: Super Novice (Hyper Novice path) has no engine profile to draft: a Swordsman is drafted and changed
+		// to Super Novice (the row gets job 23 from the level nudge below; the engine brings 23 back, only 0 is skipped).
+		.@dj = .@job;
+		if (.@job == 0 || .@job == 23)
+			.@dj = 1;
+		atcommand "@companion draft " + .@dj + " " + .@name$ + " " + (.@sex ? "m" : "f");
+		if (query_sql("SELECT `shell_index` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+				+ " AND `name` = '" + escape_sql(.@name$) + "' ORDER BY `id` DESC LIMIT 1", .@si) < 1) {
+			callsub L_Reply, .@req, "err|The game did not make it. Its reason is in your chat box.";
+			end;
+		}
+		.@cid = .base + .@si;
+		.@i = .@si;
+		// a new companion: forget whatever an older one with this index left
+		setd "srv_n" + .@i + "$", "";
+		setd "srv_t" + .@i + "$", "";
+		setd "srv_f" + .@i, 0;
+		setd "srv_g" + .@i, 0;
+		setd "srv_l" + .@i, 0;
+		setd "srv_k" + .@i + "$", "";
+		setd "srv_e" + .@i + "$", "";
+		callsub L_VSet, "srv_es", .@i, "";	// 0.3.28: no Skill Essence skills
+		callsub L_VSet, "srv_sk", .@i, "-";	// a new Servant starts with no skills: you choose them in its Skills tab
+		setd "srv_h" + .@i + "$", "";
+		setd "srv_bp" + .@i + "$", "";
+		setd "srv_hv" + .@i, 2;	// 0.3.21: tier records in the merged layout (L_HMig)
+		callsub L_USet, .@i, "";
+		setd "srv_cj" + .@i, 0;
+		setd "srv_p" + .@i, .@path;
+		setd "srv_m" + .@i, 0;
+		setd "srv_pe" + .@i, .@pe;	// 0.3.30: for good
+		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
+		if (getlook(LOOK_HAIR, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|It was made, but it is not out. Summon it in the Companions window, then set its look here.";
+			end;
+		}
+		callsub L_SetLook, .@cid, .@h, .@hc, .@cc;
+		if (.@lv1) {
+			// The game drafts it at your level. Start it at 1/1 instead, with the stat points of level 1.
+			set BaseLevel, 1, .@cid;
+			set JobLevel, 1, .@cid;
+			set BaseExp, 0, .@cid;
+			set JobExp, 0, .@cid;
+			resetstatus .@cid;
+		}
+		if (.@job == 0 || .@job == 23) {
+			jobchange .@job, -1, .@cid;
+			if (readparam(Class, .@cid) != .@job) {
+				callsub L_Reply, .@req, "err|It was made as a Swordsman: the game refused to make it a " + jobname(.@job) + ".";
+				end;
+			}
+			callsub L_Save, .@cid;	// 0.3.5: the engine saves the job (no SQL)
+			callsub L_Relist, .@cid;
+		}
+		callsub L_Keep, .@cid, "";
+		callsub L_Reply, .@req, "ok|" + .@cid;
+		// 0.3.27: the engine puts a drafted companion into the party under its spawn's random name and names it only
+		// after (population_engine_companion_draft), so the party window showed the wrong name. Sent home and
+		// summoned again, it rejoins under its own name (Sensei tried it by hand). After 3 s, once its level / job /
+		// look are saved.
+		.@nm$ = strcharinfo(0, .@cid);
+		// 0.3.30: the row still holds what it was drafted with (your level: "Start at level 1" came back as Knight 99
+		// after the Rest + Summon). The engine writes the row only when the base / job level or worn gear differ from
+		// what it saw at its first look (pop_companion_gear_hash, every combat tick); "@companion dismiss" doesn't
+		// write it. So once that first look is past, the job level goes 1 step and back: two writes of the row.
+		sleep2 1000;
+		if (strcharinfo(0, .@cid) != .@nm$)
+			end;
+		.@jl = readparam(JobLevel, .@cid);
+		if (.@jl > 1)
+			set JobLevel, .@jl - 1, .@cid;
+		else
+			set JobLevel, .@jl + 1, .@cid;
+		sleep2 700;
+		if (strcharinfo(0, .@cid) != .@nm$)
+			end;
+		set JobLevel, .@jl, .@cid;
+		sleep2 1300;
+		if (strcharinfo(0, .@cid) != .@nm$)
+			end;
+		setd "@srv_bh_" + .@cid, gettimetick(2) + 30;	// as Rest does
+		atcommand "@companion dismiss " + .@nm$;
+		sleep2 1000;
+		setd "@srv_bh_" + .@cid, 0;	// as Summon does
+		atcommand "@companion summon " + .@nm$;
+		end;
+	}
+
+	// ---- Skills ----------------------------------------------------------------------------------------------
+	// skinfo <cid>                -> ok|<build "id:lv,..." ("-" none yet, "" = not managed: it has every skill)|<points per tier>
+	// skb <cid> <n> <chunk>       a build in pieces (a whole build is longer than one chat line): n 0 starts over
+	// skc <cid>                   check and save the pieces as its build -> ok| or err|<why>
+	// skbuy <cid> <tier>           buy 1 skill point for a tier it has finished, up to that tier's full points (zeny)
+	// skreset <cid>               every skill back to 0, for 100,000z (bought points stay)
+	// 0.3.18 (Sensei): Reset Stats button on the Status page (was the Status Reset item): stats to 1, traits to 0, 200,000 zeny
+	if (.@op$ == "streset") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		if (Zeny < 200000) {
+			callsub L_Reply, .@req, "err|A reset costs 200,000 zeny.";
+			end;
+		}
+		.@r$ = callsub(L_Keep, .@cid, "1,1,1,1,1,1,0,0,0,0,0,0");
+		if (charat(.@r$, 0) == "e") {
+			callsub L_Reply, .@req, .@r$;
+			end;
+		}
+		Zeny -= 200000;
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+	if (.@op$ == "skinfo" || .@op$ == "skb" || .@op$ == "skc" || .@op$ == "skbuy" || .@op$ == "skreset") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		callsub L_Party;
+		.@k = inarray(@srv_c, .@cid);
+		if (getcharid(1) == 0 || .@k < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		if (.@op$ == "skb") {
+			if (atoi(.@atcmd_parameters$[3]) == 0)
+				@srv_skb$ = "";
+			@srv_skb$ += .@atcmd_parameters$[4];
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		if (.@op$ == "skreset") {
+			.@b$ = callsub(L_VGet, "srv_sk", .@i);
+			if (.@b$ == "-") {
+				callsub L_Reply, .@req, "err|It has no skills to reset.";
+				end;
+			}
+			if (Zeny < 200000) {	// 0.3.18: 200,000 (Sensei's price for the old Reset items)
+				callsub L_Reply, .@req, "err|A reset costs 200,000 zeny.";
+				end;
+			}
+			Zeny -= 200000;
+			callsub L_VSet, "srv_sk", .@i, "-";
+			// 0.3.7: the Use lists go too (they named skills it no longer has); still Servant's (not the engine's rotation)
+			.@u$ = callsub(L_UGet, .@i);
+			if (.@u$ != "") {
+				explode(.@g$, .@u$, ";");
+				callsub L_USet, .@i, "-;-;-;" + atoi(.@g$[3]);
+			}
+			callsub L_Skills, .@cid, @srv_a[.@k];
+			callsub L_UseQ, .@cid;
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		if (.@op$ == "skbuy") {
+			.@t = atoi(.@atcmd_parameters$[3]);
+			deletearray .@tj$;
+			explode(.@tj$, getd("$@srv_tj_" + readparam(Class, .@cid) + "$"), ",");
+			.@nt = getarraysize(.@tj$);
+			deletearray .@ept$;
+			explode(.@ept$, callsub(L_SkPoints, .@cid), ",");
+			.@bad = (.@t < 0 || .@t >= .@nt - 1);
+			if (!.@bad)
+				.@bad = (atoi(.@ept$[.@t]) >= atoi(.@tj$[.@t]) - 1);	// 0.3.11: no [-1] read (|| evaluates both)
+			if (.@bad) {
+				callsub L_Reply, .@req, "err|Points can only be bought for a tier it has finished, up to its full points.";
+				end;
+			}
+			.@price = 200000;
+			if (.@t == 0)
+				.@price = 50000;
+			else if (.@t == 1)
+				.@price = 100000;
+			if (Zeny < .@price) {
+				callsub L_Reply, .@req, "err|You need " + .@price + " zeny.";
+				end;
+			}
+			Zeny -= .@price;
+			deletearray .@bp$;
+			explode(.@bp$, getd("srv_bp" + .@i + "$"), ",");
+			.@o$ = "";
+			for (.@q = 0; .@q < .@nt; .@q++) {
+				.@v = atoi(.@bp$[.@q]);
+				if (.@q == .@t)
+					.@v++;
+				if (.@q)
+					.@o$ += ",";
+				.@o$ += .@v;
+			}
+			setd "srv_bp" + .@i + "$", .@o$;
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		.@pt$ = callsub(L_SkPoints, .@cid);
+		if (.@op$ == "skinfo") {
+			// 0.3.4: + the skills it knows outside its job's tree (Skill Etc; its own, not a card's or a copied one;
+			// Novice's Basic Skill / First Aid / Trick Dead left out) + its Use lists
+			.@ts$ = "," + getd("$@srv_ts_" + readparam(Class, .@cid) + "$") + ",";
+			getskilllist .@cid;
+			.@nh = getvar(@skilllist_count, .@cid);
+			.@et$ = "";
+			for (.@q = 0; .@q < .@nh; .@q++) {
+				.@sid = getvar(@skilllist_id[.@q], .@cid);
+				.@lv = getvar(@skilllist_lv[.@q], .@cid);
+				.@fl = getvar(@skilllist_flag[.@q], .@cid);
+				if (.@lv <= 0 || .@fl == 2 || .@sid == 1 || .@sid == 142 || .@sid == 143)	// 0.3.29 (Sensei): gear / card skills too (flag 1, 10+), not a copied one (2)
+					continue;
+				if (compare(.@ts$, ":" + .@sid + ":"))
+					continue;	// in its tree ("tier:id:max")
+				.@et$ += (.@et$ != "" ? "," : "") + .@sid + ":" + .@lv;
+			}
+			callsub L_Reply, .@req, "ok|" + callsub(L_VGet, "srv_sk", .@i) + "|" + .@pt$ + "|" + .@et$ + "|" + callsub(L_UGet, .@i)
+				+ "|" + (getitemname(90101) != "null");	// 0.3.28: Skill Essence on (the first Skill Essence item exists)
+			end;
+		}
+		// skc: check the build against its job's tree (generated npc/servant_tree.txt) and its points
+		.@cls = readparam(Class, .@cid);
+		.@ts$ = getd("$@srv_ts_" + .@cls + "$");
+		if (.@ts$ == "") {
+			callsub L_Reply, .@req, "err|No skill tree for this job.";
+			end;
+		}
+		deletearray .@e$;
+		explode(.@e$, .@ts$, ",");
+		.@ne = getarraysize(.@e$);
+		for (.@q = 0; .@q < .@ne; .@q++) {
+			explode(.@f$, .@e$[.@q], ":");
+			.@et[.@q] = atoi(.@f$[0]);
+			.@ei[.@q] = atoi(.@f$[1]);
+			.@em[.@q] = atoi(.@f$[2]);
+		}
+		deletearray .@ept$;
+		explode(.@ept$, .@pt$, ",");
+		.@nt = getarraysize(.@ept$);
+		.@b$ = @srv_skb$;
+		@srv_skb$ = "";
+		deletearray .@bb$;
+		if (.@b$ != "" && .@b$ != "-")
+			explode(.@bb$, .@b$, ",");
+		.@nb = getarraysize(.@bb$);
+		.@out$ = "";
+		for (.@q = 0; .@q < .@nb; .@q++) {
+			explode(.@f$, .@bb$[.@q], ":");
+			.@sid = atoi(.@f$[0]);
+			.@lv = atoi(.@f$[1]);
+			.@x = inarray(.@ei, .@sid);
+			if (.@x < 0)
+				continue;	// 0.3.12: a skill of a job it had before (kept in the old build): dropped, not an error
+			if (compare($@srv_quest$, "," + .@sid + ","))
+				continue;	// 0.3.21: a quest skill: free, not in the build
+			.@bad = (.@lv < 0);
+			if (!.@bad)
+				.@bad = (.@lv > .@em[.@x]);	// 0.3.11: no [-1] read (|| evaluates both)
+			if (.@bad) {
+				callsub L_Reply, .@req, "err|That build has a skill its job doesn't have, or above its highest level.";
+				end;
+			}
+			if (.@lv == 0)
+				continue;
+			.@sp[.@et[.@x]] += .@lv;
+			.@out$ += (.@out$ != "" ? "," : "") + .@sid + ":" + .@lv;
+		}
+		// one pool; a tier opens once the tiers below it have all their points spent (the game's rule)
+		.@all = 0;
+		.@used = 0;
+		.@need = 0;
+		.@below = 0;
+		for (.@t = 0; .@t < .@nt; .@t++) {
+			.@all += atoi(.@ept$[.@t]);
+			if (.@sp[.@t] > 0 && .@below < .@need) {
+				callsub L_Reply, .@req, "err|Spend every point of the tiers before it first.";
+				end;
+			}
+			.@used += .@sp[.@t];
+			.@below += .@sp[.@t];
+			.@need += atoi(.@ept$[.@t]);
+		}
+		if (.@used > .@all) {
+			callsub L_Reply, .@req, "err|That build needs " + .@used + " points. It has " + .@all + ".";
+			end;
+		}
+		callsub L_VSet, "srv_sk", .@i, (.@out$ == "" ? "-" : .@out$);
+		callsub L_Skills, .@cid, @srv_a[.@k];
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+
+	// ---- Skill Essence (0.3.28, Servant TODO 9) --------------------------------------------------------------
+	// Skills from Skill Essence items (npc/servant_essence.txt), kept in srv_es<i>$ "id:lv,..."
+	// (in parts, L_VGet / L_VSet) and given by L_Skills with flag 3 like its own. Learn = level 1, Level up = +1;
+	// each costs 3 of that skill's essence from YOUR bag (Sensei), always works, up to the skill's highest level.
+	// Not for skills of its own tree; a Reset Skill and a Rebirth keep them; Depart / a new Servant clears them.
+	// ess <cid>          -> ok|<essence on 0|1>|<learned "id:lv:max:have;...">|<in your bag "id:have:max;...">
+	// esup <cid> <skill> -> ok|<new level>
+	if (.@op$ == "ess" || .@op$ == "esup") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		callsub L_Party;
+		.@k = inarray(@srv_c, .@cid);
+		if (getcharid(1) == 0 || .@k < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		.@tc$ = "," + getd("$@srv_ts_" + readparam(Class, .@cid) + "$") + ",";	// "tier:id:max": ":id:" is the id field
+		.@es$ = callsub(L_VGet, "srv_es", .@i);
+		deletearray .@xx$;
+		if (.@es$ != "")
+			explode(.@xx$, .@es$, ",");
+		.@nx = getarraysize(.@xx$);
+		for (.@q = 0; .@q < .@nx; .@q++) {
+			explode(.@f$, .@xx$[.@q], ":");
+			.@xi[.@q] = atoi(.@f$[0]);
+			.@xl[.@q] = atoi(.@f$[1]);
+		}
+		if (.@op$ == "ess") {
+			.@ln$ = "";
+			for (.@q = 0; .@q < .@nx; .@q++) {
+				.@sid = .@xi[.@q];
+				.@ln$ += (.@ln$ != "" ? ";" : "") + .@sid + ":" + .@xl[.@q] + ":" + $@srv_esm[.@sid] + ":" + countitem($@srv_esi[.@sid]);
+			}
+			.@bg$ = "";
+			getinventorylist;
+			for (.@q = 0; .@q < @inventorylist_count; .@q++) {
+				.@sid = $@srv_eis[@inventorylist_id[.@q]];
+				if (.@sid <= 0 || inarray(.@xi, .@sid) >= 0)
+					continue;	// not an essence / already learned (listed above)
+				if (compare(.@tc$, ":" + .@sid + ":"))
+					continue;	// a skill of its own tree: its skill points do that
+				.@bg$ += (.@bg$ != "" ? ";" : "") + .@sid + ":" + @inventorylist_amount[.@q] + ":" + $@srv_esm[.@sid];
+			}
+			callsub L_Reply, .@req, "ok|" + (getitemname(90101) != "null") + "|" + .@ln$ + "|" + .@bg$;
+			end;
+		}
+		.@sid = atoi(.@atcmd_parameters$[3]);
+		.@it = 0;
+		if (.@sid > 0)
+			.@it = $@srv_esi[.@sid];
+		if (.@it <= 0) {
+			callsub L_Reply, .@req, "err|That skill can't be learned from an essence.";
+			end;
+		}
+		.@x = inarray(.@xi, .@sid);
+		.@lv = 0;
+		if (.@x >= 0)
+			.@lv = .@xl[.@x];	// (not with ?: : it works out both sides, and .@xl[-1] is no index)
+		if (.@x < 0 && compare(.@tc$, ":" + .@sid + ":")) {
+			callsub L_Reply, .@req, "err|That skill is in its own job's tree: use its skill points.";
+			end;
+		}
+		if (.@lv >= $@srv_esm[.@sid]) {
+			callsub L_Reply, .@req, "err|It already has that skill at its highest level.";
+			end;
+		}
+		if (countitem(.@it) < 3) {
+			callsub L_Reply, .@req, "err|You need 3 " + getitemname(.@it) + " (you have " + countitem(.@it) + ").";
+			end;
+		}
+		.@lv++;
+		.@o$ = "";
+		for (.@q = 0; .@q < .@nx; .@q++)
+			if (.@q != .@x)
+				.@o$ += (.@o$ != "" ? "," : "") + .@xi[.@q] + ":" + .@xl[.@q];
+		.@o$ += (.@o$ != "" ? "," : "") + .@sid + ":" + .@lv;
+		if (getstrlen(.@o$) > 1000) {	// L_VSet keeps up to 4 parts of 250
+			callsub L_Reply, .@req, "err|It can't learn more skills from essences.";
+			end;
+		}
+		delitem .@it, 3;
+		callsub L_VSet, "srv_es", .@i, .@o$;
+		callsub L_Skills, .@cid, @srv_a[.@k];
+		callsub L_UseQ, .@cid;
+		callsub L_Reply, .@req, "ok|" + .@lv;
+		end;
+	}
+
+	// ---- Use (0.3.4) ------------------------------------------------------------------------------------------
+	// 0.3.5: use <cid> <a|s|p> <list> <player first 0|1>   one list (attack / self buff / party buff) at a time,
+	//        list "id:lv,id,..." or "-" (lv = the level to cast, none or 0 = the highest it has); up to 10 each
+	// use <cid> off      back to the engine's own rotation
+	// Kept in srv_u<i>$; L_Cast casts them (in L_Fast), L_UseQ keeps the levels it has (every 2 s and here).
+	if (.@op$ == "use") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		.@k$ = .@atcmd_parameters$[3];
+		.@c = -1;
+		if (.@k$ == "a")
+			.@c = 0;
+		else if (.@k$ == "s")
+			.@c = 1;
+		else if (.@k$ == "p")
+			.@c = 2;
+		if (.@k$ == "off") {
+			callsub L_USet, .@i, "";
+			setd "@srv_sel_" + .@cid + "$", "";
+			if (callsub(L_VGet, "srv_sk", .@i) == "")	// skills not managed either: the engine's own class list again
+				atcommand "@companion skills " + strcharinfo(0, .@cid) + " auto";
+		} else if (.@c < 0) {
+			callsub L_Reply, .@req, "err|Which list?";
+			end;
+		} else {
+			setarray .@kd$[0], "a", "s", "p";
+			deletearray .@g$;
+			.@u$ = callsub(L_UGet, .@i);
+			if (.@u$ == "")
+				.@u$ = "-;-;-;1";
+			explode(.@g$, .@u$, ";");
+			deletearray .@ids$;
+			// 0.3.14: use <cid> <a|s|p> <player first> <list in words of whole entries> (a word over 126
+			// characters is lost: npc_do_atcommand stops there)
+			.@pf = atoi(.@atcmd_parameters$[4]) ? 1 : 0;
+			.@l$ = "";
+			for (.@w = 5; .@w < getarraysize(.@atcmd_parameters$); .@w++)
+				.@l$ += (.@l$ != "" ? "," : "") + .@atcmd_parameters$[.@w];
+			if (.@l$ != "-" && .@l$ != "")
+				explode(.@ids$, .@l$, ",");
+			.@ng = 0;
+			.@o$ = "";
+			.@max = 20;	// 0.3.11 (Sensei): Self / Party 20, Attack 10
+			if (.@c == 0)
+				.@max = 10;
+			for (.@q = 0; .@q < getarraysize(.@ids$) && .@ng < .@max; .@q++) {
+				deletearray .@f$;
+				explode(.@f$, .@ids$[.@q], ":");
+				.@sid = atoi(.@f$[0]);
+				.@lv = 0;
+				if (getarraysize(.@f$) > 1)
+					.@lv = max(0, min(20, atoi(.@f$[1])));
+				if (.@sid <= 0 || inarray(.@got, .@sid) >= 0)
+					continue;
+				.@cs$ = getd("$@srv_cs_" + .@sid + "$");
+				if (.@cs$ == "")
+					continue;
+				// not a skill of this list (npc/servant_cast.txt); 0.3.8: Self Buff also takes a party buff on one person
+				if (charat(.@cs$, 0) != .@kd$[.@c] && !(.@c == 1 && charat(.@cs$, 0) == "p" && charat(.@cs$, 2) == "0"))
+					continue;
+				.@got[.@ng] = .@sid;
+				.@ng++;
+				.@o$ += (.@o$ != "" ? "," : "") + .@sid + (.@lv > 0 ? ":" + .@lv : "");
+			}
+			if (.@o$ == "")
+				.@o$ = "-";
+			.@g$[.@c] = .@o$;
+			callsub L_USet, .@i, .@g$[0] + ";" + .@g$[1] + ";" + .@g$[2] + ";" + .@pf;
+		}
+		callsub L_UseQ, .@cid;
+		callsub L_Relist, .@cid;
+		callsub L_Reply, .@req, "ok|" + callsub(L_UGet, .@i);
+		end;
+	}
+
+	// ---- Mode (0.3.7) -----------------------------------------------------------------------------------------
+	// mode <cid> <m>   0 Aggressive, 1 Passive, 2 Roam, 3 Support, 4 Nothing   -> ok|<m>
+	// Roam on / off goes through the engine's own command (its answer shows in your chat box).
+	if (.@op$ == "mode") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		.@m = atoi(.@atcmd_parameters$[3]);
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		if (.@m < 0 || .@m > 4) {
+			callsub L_Reply, .@req, "err|Unknown mode.";
+			end;
+		}
+		.@old = getd("srv_m" + .@i);
+		if (.@m == 2 && .@old != 2) {
+			if (!getbattleflag("population_engine_companion_roam")) {
+				callsub L_Reply, .@req, "err|Turn on Settings > Population > Companion roaming first.";
+				end;
+			}
+			atcommand "@companion roam " + strcharinfo(0, .@cid) + " on";
+		} else if (.@m != 2 && .@old == 2 && getbattleflag("population_engine_companion_roam"))
+			atcommand "@companion roam " + strcharinfo(0, .@cid) + " off";
+		setd "srv_m" + .@i, .@m;
+		callsub L_Mode, .@cid, .@cid;	// a shell's account id is its char id
+		callsub L_Reply, .@req, "ok|" + .@m;
+		end;
+	}
+
+	// status <cid>  -> ok|<numbers>  the Servant's status values (Status tab). Read with readparam (pc_readparam):
+	//   maxhp,hp,maxsp,sp,maxap,ap, def(hard),def2(soft),mdef(hard),mdef2(soft), hit,flee,flee2,crit,aspd,
+	//   patk,smatk,res,mres,hplus,crate, eatk(bBaseAtk = equipment ATK),ematk(bMatk), varcastrate,fixcastrate,delayrate,
+	//   aspdrate,atkrate,matkrate,critatkrate,longatkrate,shortatkrate, weight,cap(x10),
+	//   then per hand (right, left): item id (-1 none / not a 2nd weapon),refine,atk,matk,weapon level,subtype
+	//   ATK / MATK themselves are not readable by script (pc_readparam has no SP_ATK1/SP_MATK1): the window works
+	//   them out from base stats + weapon + refine (db/re/refine.yml) + equipment ATK/MATK.
+	if (.@op$ == "status") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		// (parameters such as MaxHp can't go in an array: setarray would store YOUR value)
+		.@o$ = "ok|" + readparam(MaxHp, .@cid) + "," + readparam(Hp, .@cid) + "," + readparam(MaxSp, .@cid) + "," + readparam(Sp, .@cid) + ","
+			+ readparam(MaxAp, .@cid) + "," + readparam(Ap, .@cid) + ",";
+		setarray .@bv, bDef, bDef2, bMdef, bMdef2, bHit, bFlee, bFlee2, bCritical, bAspd,
+			bPatk, bSmatk, bRes, bMres, bHplus, bCrate, bBaseAtk, bMatk,
+			bVariableCastrate, bFixedCastrate, bDelayrate, bAspdRate, bAtkRate, bMatkRate, bCritAtkRate, bLongAtkRate, bShortAtkRate;
+		for (.@q = 0; .@q < getarraysize(.@bv); .@q++)
+			.@o$ += readparam(.@bv[.@q], .@cid) + ",";
+		.@o$ += readparam(Weight, .@cid) + "," + ((2000 + 30 * readparam(bStr, .@cid)) * 10);
+		.@rid = getequipid(EQI_HAND_R, .@cid);
+		for (.@h = 0; .@h < 2; .@h++) {
+			.@slot = .@h ? EQI_HAND_L : EQI_HAND_R;
+			.@id = getequipid(.@slot, .@cid);
+			// left hand: only a 2nd weapon counts (a shield doesn't; a two-handed weapon is the right hand's)
+			if (.@id > 0 && getiteminfo(.@id, ITEMINFO_TYPE) != IT_WEAPON)
+				.@id = -1;
+			if (.@h && .@id > 0 && .@rid > 0 && (getiteminfo(.@rid, ITEMINFO_LOCATIONS) & EQP_HAND_L))
+				.@id = -1;
+			if (.@id > 0)
+				.@o$ += "," + .@id + "," + getequiprefinerycnt(.@slot, .@cid) + "," + getiteminfo(.@id, ITEMINFO_ATTACK) + ","
+					+ getiteminfo(.@id, ITEMINFO_MAGICATTACK) + "," + getiteminfo(.@id, ITEMINFO_WEAPONLEVEL) + "," + getiteminfo(.@id, ITEMINFO_SUBTYPE);
+			else
+				.@o$ += ",-1,0,0,0,0,0";
+		}
+		.@o$ += "," + readparam(bFixedCast, .@cid);	// 0.3.11 (index 46): fixed cast time added, in ms (negative = shorter)
+		// 0.3.6: the totals as the game counts them (gear, cards, buffs, passives), from lua/servant_stats.lua: it
+		// writes them to the mod store at every status calculation of a Servant marked "on.<cid>"; one is done
+		// here (recalculatestat on the Servant) so they are fresh. "" = no Lua data (the window says so).
+		modstore_set "on." + .@cid, 1;
+		.@me = getcharid(3);
+		.@k = inarray(@srv_c, .@cid);
+		if (attachrid(@srv_a[.@k])) {
+			recalculatestat;
+			attachrid(.@me);
+		}
+		.@t$ = modstore_get("tot." + .@cid, "");
+		.@o$ += "|" + .@t$;
+		callsub L_Reply, .@req, .@o$;
+		end;
+	}
+
+	// path <cid> <4th job id | 0>: the 4th job it is headed for (0 = none: the game's own random branches)
+	if (.@op$ == "path") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@path = atoi(.@atcmd_parameters$[3]);
+		.@i = .@cid - .base;
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		.@cls = readparam(Class, .@cid);
+		if (.@path != 0) {
+			.@pc$ = getd("$@srv_path_" + .@path + "$");
+			if (.@pc$ == "") {
+				callsub L_Reply, .@req, "err|Unknown path.";
+				end;
+			}
+			explode(.@ch$, .@pc$, ",");
+			for (.@q = 0; .@q < 8; .@q++)
+				.@ch[.@q] = atoi(.@ch$[.@q]);
+			if (inarray(.@ch, .@cls) < 0) {
+				callsub L_Reply, .@req, "err|Its job (" + jobname(.@cls) + ") is not on the way to " + jobname(.@path) + ".";
+				end;
+			}
+		}
+		setd "srv_n" + .@i + "$", strcharinfo(0, .@cid);
+		setd "srv_p" + .@i, .@path;
+		setd "@srv_jc_" + .@cid, .@cls + 1;
+		callsub L_Reply, .@req, "ok|";
+		end;
+	}
+
+	if (.@op$ == "stats" || .@op$ == "look") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		callsub L_Party;
+		if (getcharid(1) == 0 || inarray(@srv_c, .@cid) < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		if (.@op$ == "look") {
+			callsub L_SetLook, .@cid, atoi(.@atcmd_parameters$[3]), atoi(.@atcmd_parameters$[4]), atoi(.@atcmd_parameters$[5]);
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+		.@t$ = "";
+		for (.@s = 0; .@s < 6; .@s++)
+			.@t$ += (.@s ? "," : "") + max(1, atoi(.@atcmd_parameters$[3 + .@s]));
+		if (getarraysize(.@atcmd_parameters$) >= 15) {
+			for (.@s = 6; .@s < 12; .@s++)
+				.@t$ += "," + max(0, atoi(.@atcmd_parameters$[3 + .@s]));
+		}
+		callsub L_Reply, .@req, callsub(L_Keep, .@cid, .@t$);
+		end;
+	}
+
+	// ---- Gear ------------------------------------------------------------------------------------------------
+	// gear <cid>     -> ok|<worn>|<its bag>|<yours>   entries "idx:id:refine:card1:card2:card3:card4:grade:pos:type" joined by ;
+	//                   worn: pos = where it is worn; its bag / yours: pos = where it can be worn (ITEMINFO_LOCATIONS)
+	// wear <cid> <idx>     your item at inventory index idx onto the Servant (all of it: refine, cards, grade, options)
+	// takeoff <cid> <idx>  the Servant's item at its index idx (worn or in its bag) back to you
+	// wearbag <cid> <idx> {<pos>}  put on a piece from its own bag; what that pushes off stays in its bag
+	// unwear <cid> <idx>   take off a worn piece, it stays in its bag
+	// wear / wearbag take an optional EQP position (a slot it was dropped on: which hand, which accessory side)
+	// give <cid> <idx> {<n>}  your equipment / potions / ammo into its bag, not worn (n: how many, default all)
+	// items <cid>          -> ok|<room>,<companion inventory on 0/1>|<its potions>|<its ammo>|<your potions and ammo>
+	//                         room = L_Room; entries "idx:id:amount:worn" joined by ; (yours add ":type")
+	// takeoff takes an optional amount too (default: the whole stack). gear adds |<room> at the end.
+	// Carrying (Servant's rules): weight 2000 + 30 x STR, 20 pieces of equipment in its bag, 10 potion stacks, 10 ammo stacks.
+	if (.@op$ == "gear" || .@op$ == "wear" || .@op$ == "takeoff" || .@op$ == "wearbag" || .@op$ == "unwear" || .@op$ == "give" || .@op$ == "items") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		callsub L_Party;
+		.@k = inarray(@srv_c, .@cid);
+		if (getcharid(1) == 0 || .@k < 0) {
+			callsub L_Reply, .@req, "err|That Servant is not in your party right now.";
+			end;
+		}
+		.@aid = @srv_a[.@k];
+		.@nm$ = strcharinfo(0, .@cid);
+
+		if (.@op$ == "wear") {
+			.@idx = atoi(.@atcmd_parameters$[3]);
+			getinventorylist();
+			.@j = inarray(@inventorylist_idx, .@idx);
+			if (.@j < 0 || .@idx < 0) {
+				callsub L_Reply, .@req, "err|That item is not in your bag any more.";
+				end;
+			}
+			.@id = @inventorylist_id[.@j];
+			.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+			if (.@t != IT_WEAPON && .@t != IT_ARMOR && .@t != IT_SHADOWGEAR) {
+				callsub L_Reply, .@req, "err|That is not equipment.";
+				end;
+			}
+			if (@inventorylist_equip[.@j]) {
+				callsub L_Reply, .@req, "err|You are wearing that. Take it off first.";
+				end;
+			}
+			if (@inventorylist_bound[.@j] || @inventorylist_expire[.@j]) {
+				callsub L_Reply, .@req, "err|Bound or rental items can't be handed over.";
+				end;
+			}
+			.@ident = @inventorylist_identify[.@j];
+			.@ref = @inventorylist_refine[.@j];
+			.@attr = @inventorylist_attribute[.@j];
+			.@c1 = @inventorylist_card1[.@j];
+			.@c2 = @inventorylist_card2[.@j];
+			.@c3 = @inventorylist_card3[.@j];
+			.@c4 = @inventorylist_card4[.@j];
+			.@gr = @inventorylist_enchantgrade[.@j];
+			for (.@o = 1; .@o <= 5; .@o++) {
+				.@oid[.@o - 1] = getd("@inventorylist_option_id" + .@o + "[" + .@j + "]");
+				.@ova[.@o - 1] = getd("@inventorylist_option_value" + .@o + "[" + .@j + "]");
+				.@opa[.@o - 1] = getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
+			}
+			if (.@attr) {
+				callsub L_Reply, .@req, "err|It is broken. Repair it first.";
+				end;
+			}
+			// What it wears now, to hand back what the new piece pushes off.
+			getinventorylist .@cid;
+			.@n0 = getvar(@inventorylist_count, .@cid);
+			.@w0 = 0;
+			for (.@q = 0; .@q < .@n0; .@q++) {
+				if (getvar(@inventorylist_equip[.@q], .@cid)) {
+					.@was[.@w0] = getvar(@inventorylist_idx[.@q], .@cid);
+					.@w0++;
+				}
+			}
+			// Its weight limit (2000 + 30 x STR); what this piece pushes off comes back to you, so that doesn't count.
+			.@loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+			.@off = 0;
+			for (.@q = 0; .@q < .@n0; .@q++) {
+				if (getvar(@inventorylist_equip[.@q], .@cid) & .@loc)
+					.@off += getiteminfo(getvar(@inventorylist_id[.@q], .@cid), ITEMINFO_WEIGHT);
+			}
+			.@cap = (2000 + 30 * readparam(bStr, .@cid)) * 10;
+			if (readparam(Weight, .@cid) - .@off + getiteminfo(.@id, ITEMINFO_WEIGHT) > .@cap) {
+				callsub L_Reply, .@req, "err|Too heavy for " + .@nm$ + " (it carries " + (readparam(Weight, .@cid) / 10) + " of " + (.@cap / 10) + ").";
+				end;
+			}
+			delitemidx .@idx, 1;
+			getitem4 .@id, 1, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa, .@aid;
+			// The copy it just got: not worn, same refine and cards.
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@ni = -1;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_id[.@q], .@cid) == .@id && getvar(@inventorylist_equip[.@q], .@cid) == 0
+						&& getvar(@inventorylist_refine[.@q], .@cid) == .@ref && getvar(@inventorylist_card1[.@q], .@cid) == .@c1
+						&& getvar(@inventorylist_card2[.@q], .@cid) == .@c2 && getvar(@inventorylist_card3[.@q], .@cid) == .@c3
+						&& getvar(@inventorylist_card4[.@q], .@cid) == .@c4)
+					.@ni = getvar(@inventorylist_idx[.@q], .@cid);
+			}
+			if (.@ni < 0) {
+				getitem4 .@id, 1, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa;
+				callsub L_Reply, .@req, "err|" + .@nm$ + " could not take it (too heavy?). It is back in your bag.";
+				end;
+			}
+			.@pos = atoi(.@atcmd_parameters$[4]);
+			.@loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+			// a chosen side only where there is a choice: an accessory (R 8 / L 128), a dagger for a dual wielder's
+			// left hand (32); never part of a two-hander (it would go on one hand only)
+			if (((.@pos == 8 || .@pos == 128) && (.@loc & 136) == 136) || (.@pos == 32 && .@loc == 2)
+					|| ((.@pos == 1048576 || .@pos == 2097152) && (.@loc & 3145728) == 3145728))
+				equip .@id, .@cid, .@pos;
+			else
+				equip .@id, .@cid;
+			// Worn now? (equip takes the first unworn copy of that item.)
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@on = 0;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_idx[.@q], .@cid) == .@ni && getvar(@inventorylist_equip[.@q], .@cid))
+					.@on = 1;
+			}
+			if (!.@on) {
+				delitemidx .@ni, 1, .@cid;
+				getitem4 .@id, 1, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa;
+				callsub L_Reply, .@req, "err|" + .@nm$ + " can't wear that (job, level or gender). It is back in your bag.";
+				end;
+			}
+			// Pieces it wore before and doesn't now: back to you.
+			.@back = 0;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				.@qi = getvar(@inventorylist_idx[.@q], .@cid);
+				if (getvar(@inventorylist_equip[.@q], .@cid) == 0 && inarray(.@was, .@qi) >= 0 && .@w0 > 0) {
+					callsub L_Give, .@cid, .@q;
+					.@back++;
+				}
+			}
+			callsub L_Reply, .@req, "ok|" + .@back;
+			end;
+		}
+
+		if (.@op$ == "wearbag" || .@op$ == "unwear") {
+			.@idx = atoi(.@atcmd_parameters$[3]);
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@j = -1;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_idx[.@q], .@cid) == .@idx)
+					.@j = .@q;
+			}
+			if (.@j < 0) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + " doesn't have that any more.";
+				end;
+			}
+			.@id = getvar(@inventorylist_id[.@j], .@cid);
+			.@eq = getvar(@inventorylist_equip[.@j], .@cid);
+			if (.@op$ == "unwear") {
+				if (!.@eq) {
+					callsub L_Reply, .@req, "ok|";
+					end;
+				}
+				deletearray .@rm$;
+				explode(.@rm$, callsub(L_Room, .@cid), ",");
+				if (atoi(.@rm$[2]) >= 20) {
+					callsub L_Reply, .@req, "err|" + .@nm$ + "'s bag already holds 20 pieces of equipment.";
+					end;
+				}
+				// EQI slots in their order (pc.hpp equip_index) and the EQP bit of each (mmo.hpp)
+				setarray .@ei[0], EQI_ACC_L, EQI_ACC_R, EQI_SHOES, EQI_GARMENT, EQI_HEAD_LOW, EQI_HEAD_MID, EQI_HEAD_TOP, EQI_ARMOR, EQI_HAND_L, EQI_HAND_R,
+					EQI_COSTUME_HEAD_TOP, EQI_COSTUME_HEAD_MID, EQI_COSTUME_HEAD_LOW, EQI_COSTUME_GARMENT, EQI_AMMO,
+					EQI_SHADOW_ARMOR, EQI_SHADOW_WEAPON, EQI_SHADOW_SHIELD, EQI_SHADOW_SHOES, EQI_SHADOW_ACC_R, EQI_SHADOW_ACC_L;
+				setarray .@eb[0], 128, 8, 64, 4, 1, 512, 256, 16, 32, 2, 1024, 2048, 4096, 8192, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152;
+				for (.@q = 0; .@q < 21; .@q++) {
+					if (.@eq & .@eb[.@q]) {
+						unequip .@ei[.@q], .@cid;
+						break;
+					}
+				}
+				callsub L_Reply, .@req, "ok|";
+				end;
+			}
+			if (.@eq) {
+				callsub L_Reply, .@req, "ok|";
+				end;
+			}
+			.@pos = atoi(.@atcmd_parameters$[4]);
+			.@loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+			// a chosen side only where there is a choice: an accessory (R 8 / L 128), a dagger for a dual wielder's
+			// left hand (32); never part of a two-hander (it would go on one hand only)
+			if (((.@pos == 8 || .@pos == 128) && (.@loc & 136) == 136) || (.@pos == 32 && .@loc == 2)
+					|| ((.@pos == 1048576 || .@pos == 2097152) && (.@loc & 3145728) == 3145728))
+				equip .@id, .@cid, .@pos;
+			else
+				equip .@id, .@cid;	// (the first unworn copy of this item it carries)
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@on = 0;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_id[.@q], .@cid) == .@id && getvar(@inventorylist_equip[.@q], .@cid))
+					.@on = 1;
+			}
+			if (!.@on) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + " can't wear that (job, level or gender).";
+				end;
+			}
+			callsub L_Reply, .@req, "ok|";
+			end;
+		}
+
+		if (.@op$ == "takeoff") {
+			.@idx = atoi(.@atcmd_parameters$[3]);
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@j = -1;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_idx[.@q], .@cid) == .@idx)
+					.@j = .@q;
+			}
+			if (.@j < 0) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + " doesn't have that any more.";
+				end;
+			}
+			// how many: the whole stack (potions, ammo) unless told, as many as you can carry
+			.@id = getvar(@inventorylist_id[.@j], .@cid);
+			.@am = getvar(@inventorylist_amount[.@j], .@cid);
+			.@want = atoi(.@atcmd_parameters$[4]);
+			if (.@want > 0 && .@want < .@am)
+				.@am = .@want;
+			.@w1 = getiteminfo(.@id, ITEMINFO_WEIGHT);
+			if (.@w1 > 0)
+				.@am = min(.@am, (MaxWeight - Weight) / .@w1);
+			if (.@am < 1 || !checkweight(.@id, .@am)) {
+				callsub L_Reply, .@req, "err|You can't carry it.";
+				end;
+			}
+			callsub L_Give, .@cid, .@j, .@am;
+			callsub L_Reply, .@req, "ok|" + .@am;
+			end;
+		}
+
+		if (.@op$ == "give") {
+			.@idx = atoi(.@atcmd_parameters$[3]);
+			.@amt = atoi(.@atcmd_parameters$[4]);
+			getinventorylist();
+			.@j = inarray(@inventorylist_idx, .@idx);
+			if (.@j < 0 || .@idx < 0) {
+				callsub L_Reply, .@req, "err|That item is not in your bag any more.";
+				end;
+			}
+			.@id = @inventorylist_id[.@j];
+			.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+			.@kind = -1;
+			if (.@t == IT_WEAPON || .@t == IT_ARMOR || .@t == IT_SHADOWGEAR)
+				.@kind = 0;
+			else if (.@t == IT_HEALING)
+				.@kind = 1;
+			else if (.@t == IT_AMMO)
+				.@kind = 2;
+			if (.@kind < 0) {
+				callsub L_Reply, .@req, "err|Only equipment, potions and ammo go in its bag.";
+				end;
+			}
+			if (@inventorylist_equip[.@j]) {
+				callsub L_Reply, .@req, "err|You have that on. Take it off first.";
+				end;
+			}
+			if (@inventorylist_bound[.@j] || @inventorylist_expire[.@j]) {
+				callsub L_Reply, .@req, "err|Bound or rental items can't be handed over.";
+				end;
+			}
+			if (@inventorylist_attribute[.@j]) {
+				callsub L_Reply, .@req, "err|It is broken. Repair it first.";
+				end;
+			}
+			.@n = @inventorylist_amount[.@j];
+			if (.@amt > 0 && .@amt < .@n)
+				.@n = .@amt;
+			if (.@kind == 0)
+				.@n = 1;
+			.@ident = @inventorylist_identify[.@j];
+			.@ref = @inventorylist_refine[.@j];
+			.@attr = @inventorylist_attribute[.@j];
+			.@c1 = @inventorylist_card1[.@j];
+			.@c2 = @inventorylist_card2[.@j];
+			.@c3 = @inventorylist_card3[.@j];
+			.@c4 = @inventorylist_card4[.@j];
+			.@gr = @inventorylist_enchantgrade[.@j];
+			for (.@o = 1; .@o <= 5; .@o++) {
+				.@oid[.@o - 1] = getd("@inventorylist_option_id" + .@o + "[" + .@j + "]");
+				.@ova[.@o - 1] = getd("@inventorylist_option_value" + .@o + "[" + .@j + "]");
+				.@opa[.@o - 1] = getd("@inventorylist_option_parameter" + .@o + "[" + .@j + "]");
+			}
+			// room: weight, then slots (a stack of something it already has takes no new slot)
+			explode(.@rm$, callsub(L_Room, .@cid), ",");
+			.@wt = atoi(.@rm$[0]);
+			.@cap = atoi(.@rm$[1]);
+			.@w1 = getiteminfo(.@id, ITEMINFO_WEIGHT);
+			if (.@w1 > 0)
+				.@n = min(.@n, (.@cap - .@wt) / .@w1);
+			if (.@n < 1) {
+				callsub L_Reply, .@req, "err|Too heavy for " + .@nm$ + " (it carries " + (.@wt / 10) + " of " + (.@cap / 10) + ").";
+				end;
+			}
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@before = 0;
+			.@has = 0;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_id[.@q], .@cid) == .@id) {
+					.@before += getvar(@inventorylist_amount[.@q], .@cid);
+					.@has = 1;
+				}
+			}
+			if (.@kind == 0 && atoi(.@rm$[2]) >= 20) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + "'s bag already holds 20 pieces of equipment.";
+				end;
+			}
+			if (.@kind == 1 && !.@has && atoi(.@rm$[3]) >= 10) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + "'s 10 potion slots are full.";
+				end;
+			}
+			if (.@kind == 2 && !.@has && atoi(.@rm$[4]) >= 10) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + "'s 10 ammo slots are full.";
+				end;
+			}
+			if (!delitemidx(.@idx, .@n)) {
+				callsub L_Reply, .@req, "err|That item is not in your bag any more.";
+				end;
+			}
+			getitem4 .@id, .@n, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa, .@aid;
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@after = 0;
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (getvar(@inventorylist_id[.@q], .@cid) == .@id)
+					.@after += getvar(@inventorylist_amount[.@q], .@cid);
+			}
+			.@got = max(0, min(.@n, .@after - .@before));
+			if (.@got < .@n)	// what it could not take comes back to you
+				getitem4 .@id, .@n - .@got, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa;
+			if (.@got <= 0) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + " could not take it. It is back in your bag.";
+				end;
+			}
+			callsub L_Reply, .@req, "ok|" + .@got;
+			end;
+		}
+
+		if (.@op$ == "items") {
+			.@rm$ = callsub(L_Room, .@cid) + "," + getbattleflag("population_engine_companion_inventory");
+			getinventorylist .@cid;
+			.@n1 = getvar(@inventorylist_count, .@cid);
+			.@po$ = "";
+			.@am$ = "";
+			for (.@q = 0; .@q < .@n1; .@q++) {
+				.@id = getvar(@inventorylist_id[.@q], .@cid);
+				.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+				.@e$ = getvar(@inventorylist_idx[.@q], .@cid) + ":" + .@id + ":" + getvar(@inventorylist_amount[.@q], .@cid) + ":" + (getvar(@inventorylist_equip[.@q], .@cid) ? 1 : 0);
+				if (.@t == IT_HEALING)
+					.@po$ += (.@po$ != "" ? ";" : "") + .@e$;
+				else if (.@t == IT_AMMO)
+					.@am$ += (.@am$ != "" ? ";" : "") + .@e$;
+			}
+			getinventorylist();
+			.@mine$ = "";
+			for (.@q = 0; .@q < @inventorylist_count; .@q++) {
+				.@t = getiteminfo(@inventorylist_id[.@q], ITEMINFO_TYPE);
+				if (.@t != IT_HEALING && .@t != IT_AMMO)
+					continue;
+				if (@inventorylist_equip[.@q] || @inventorylist_bound[.@q] || @inventorylist_expire[.@q])
+					continue;
+				.@mine$ += (.@mine$ != "" ? ";" : "") + @inventorylist_idx[.@q] + ":" + @inventorylist_id[.@q] + ":" + @inventorylist_amount[.@q] + ":0:" + .@t;
+			}
+			callsub L_Reply, .@req, "ok|" + .@rm$ + "|" + .@po$ + "|" + .@am$ + "|" + .@mine$;
+			end;
+		}
+
+		// gear: list
+		.@rm$ = callsub(L_Room, .@cid);
+		getinventorylist .@cid;
+		.@n1 = getvar(@inventorylist_count, .@cid);
+		.@worn$ = "";
+		.@bag$ = "";
+		for (.@q = 0; .@q < .@n1; .@q++) {
+			.@id = getvar(@inventorylist_id[.@q], .@cid);
+			.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+			if (.@t != IT_WEAPON && .@t != IT_ARMOR && .@t != IT_SHADOWGEAR)
+				continue;
+			.@eq = getvar(@inventorylist_equip[.@q], .@cid);
+			.@e$ = getvar(@inventorylist_idx[.@q], .@cid) + ":" + .@id + ":" + getvar(@inventorylist_refine[.@q], .@cid) + ":"
+				+ getvar(@inventorylist_card1[.@q], .@cid) + ":" + getvar(@inventorylist_card2[.@q], .@cid) + ":"
+				+ getvar(@inventorylist_card3[.@q], .@cid) + ":" + getvar(@inventorylist_card4[.@q], .@cid) + ":"
+				+ getvar(@inventorylist_enchantgrade[.@q], .@cid) + ":" + (.@eq ? .@eq : getiteminfo(.@id, ITEMINFO_LOCATIONS)) + ":" + .@t;
+			if (.@eq)
+				.@worn$ += (.@worn$ != "" ? ";" : "") + .@e$;
+			else
+				.@bag$ += (.@bag$ != "" ? ";" : "") + .@e$;
+		}
+		getinventorylist();
+		.@mine$ = "";
+		for (.@q = 0; .@q < @inventorylist_count; .@q++) {
+			.@id = @inventorylist_id[.@q];
+			.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+			if (.@t != IT_WEAPON && .@t != IT_ARMOR && .@t != IT_SHADOWGEAR)
+				continue;
+			if (@inventorylist_equip[.@q] || @inventorylist_bound[.@q] || @inventorylist_expire[.@q] || @inventorylist_attribute[.@q])
+				continue;
+			.@mine$ += (.@mine$ != "" ? ";" : "") + @inventorylist_idx[.@q] + ":" + .@id + ":" + @inventorylist_refine[.@q] + ":"
+				+ @inventorylist_card1[.@q] + ":" + @inventorylist_card2[.@q] + ":" + @inventorylist_card3[.@q] + ":" + @inventorylist_card4[.@q] + ":"
+				+ @inventorylist_enchantgrade[.@q] + ":" + getiteminfo(.@id, ITEMINFO_LOCATIONS) + ":" + .@t;
+		}
+		callsub L_Reply, .@req, "ok|" + .@worn$ + "|" + .@bag$ + "|" + .@mine$ + "|" + .@rm$;
+		end;
+	}
+
+	callsub L_Reply, .@req, "err|Unknown request.";
+	end;
+
+// Your Servants in your party and online: @srv_c[0 .. @srv_cnt-1] (char ids); @srv_real = real players in the party. The party arrays are
+// temporary globals filled by each call; they are copied at once, with nothing that waits in between.
+L_Party:
+	@srv_cnt = 0;
+	deletearray @srv_c;
+	deletearray @srv_a;
+	getpartymember getcharid(1), 1;
+	.@n = $@partymembercount;
+	copyarray .@pc[0], $@partymembercid[0], .@n;
+	getpartymember getcharid(1), 2;
+	copyarray .@pa[0], $@partymemberaid[0], .@n;
+	@srv_real = 0;
+	for (.@j = 0; .@j < .@n; .@j++) {
+		if (.@pc[.@j] < .base) {
+			@srv_real++;
+			continue;
+		}
+		if (!isloggedin(.@pa[.@j], .@pc[.@j]))
+			continue;
+		@srv_c[@srv_cnt] = .@pc[.@j];
+		@srv_a[@srv_cnt] = .@pa[.@j];
+		@srv_cnt++;
+	}
+	return;
+
+// No party, or a companion of yours that is out but not in your party (the party was broken up, you left it):
+// put it away with "@companion dismiss", which keeps everything it has (its row stays; Servant keeps its build,
+// look and EXP and puts them back when it is summoned again). Shell ids: char id = account id = base + index.
+L_Bench:
+	.@n = query_sql("SELECT `shell_index`, `name` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+		+ " AND `owner_char_id` IN (0, " + getcharid(0) + ")", .@si, .@sn$);
+	if (.@n < 1)
+		return;
+	.@pid = getcharid(1);
+	if (.@pid) {
+		getpartymember .@pid, 1;
+		copyarray .@pc[0], $@partymembercid[0], $@partymembercount;
+	}
+	for (.@k = 0; .@k < .@n; .@k++) {
+		.@c = .base + .@si[.@k];
+		if (!isloggedin(.@c, .@c))
+			continue;
+		if (.@pid && inarray(.@pc, .@c) >= 0)
+			continue;
+		if (getd("@srv_bh_" + .@c) > gettimetick(2))
+			continue;	// asked already: once in 30 s at most, so a refused dismiss can't flood your chat
+		setd "@srv_bh_" + .@c, gettimetick(2) + 30;
+		atcommand "@companion dismiss " + .@sn$[.@k];
+		dispbottom "Servant: " + .@sn$[.@k] + " went home (" + (.@pid ? "not in your party" : "you have no party") + "). Summon it again from the Servant window.";
+	}
+	return;
+
+// Skill points per tier of a Servant's job, "49,49,12": a tier it has left gets the job level it had then (srv_h)
+// minus 1, or that tier's highest job level minus 1 when Servant never saw it there (drafted straight into a later
+// job); the tier it is in gets its job level minus 1.
+L_Test:
+	.@use$ = "Usage: @sblvl <+/-n> {Servant name}";
+	if (.@what == 2)
+		.@use$ = "Usage: @sjlvl <+/-n> {Servant name}";
+	else if (.@what == 3)
+		.@use$ = "Usage: @sjob <job id or name, e.g. 4008 or Lord_Knight> {Servant name}";
+	if (.@atcmd_numparameters < 1) {
+		dispbottom .@use$;
+		end;
+	}
+	.@nm$ = "";
+	for (.@q = 1; .@q < .@atcmd_numparameters; .@q++) {
+		if (.@q > 1)
+			.@nm$ += " ";
+		.@nm$ += .@atcmd_parameters$[.@q];
+	}
+	callsub L_Party;
+	.@cid = 0;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		if (.@nm$ == "") {
+			if (@srv_cnt == 1)
+				.@cid = @srv_c[.@k];
+		} else if (strtolower(strcharinfo(0, @srv_c[.@k])) == strtolower(.@nm$))
+			.@cid = @srv_c[.@k];
+	}
+	if (.@cid == 0) {
+		if (.@nm$ == "")
+			dispbottom "Name the Servant (you have " + @srv_cnt + " out in your party). " + .@use$;
+		else
+			dispbottom "No Servant named " + .@nm$ + " in your party right now.";
+		end;
+	}
+	.@who$ = strcharinfo(0, .@cid);
+	.@v$ = .@atcmd_parameters$[0];
+	if (.@what == 3) {
+		.@job = -1;
+		if (atoi(.@v$) > 0 || .@v$ == "0")
+			.@job = atoi(.@v$);
+		else {
+			.@n = getarraysize($@srv_jobs);
+			for (.@q = 0; .@q < .@n; .@q++) {
+				if (strtolower(jobname($@srv_jobs[.@q])) == strtolower(replacestr(.@v$, "_", " ")) || strtolower(jobname($@srv_jobs[.@q])) == strtolower(.@v$)) {
+					.@job = $@srv_jobs[.@q];
+					break;
+				}
+			}
+		}
+		if (.@job < 0 || getd("$@srv_tj_" + .@job + "$") == "") {
+			dispbottom "Unknown job: " + .@v$ + ". " + .@use$;
+			end;
+		}
+		.@old = readparam(Class, .@cid);
+		jobchange .@job, -1, .@cid;
+		if (readparam(Class, .@cid) == .@old) {
+			dispbottom .@who$ + ": the game refused the job change to " + jobname(.@job) + ".";
+			end;
+		}
+		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: a job you gave it by hand; its path only comes back once it is on it
+		setd "@srv_hj_" + .@cid, .@job + 1;	// 0.3.4: and L_Path's Hyper Novice repair leaves this one alone
+		dispbottom .@who$ + " is now " + jobname(.@job) + " (job level " + readparam(JobLevel, .@cid) + ").";
+		end;
+	}
+	.@n = atoi(.@v$);
+	if (.@n == 0) {
+		dispbottom .@use$;
+		end;
+	}
+	if (.@what == 1) {
+		set BaseLevel, max(1, readparam(BaseLevel, .@cid) + .@n), .@cid;
+		dispbottom .@who$ + ": base level " + readparam(BaseLevel, .@cid) + ".";
+	} else {
+		set JobLevel, max(1, readparam(JobLevel, .@cid) + .@n), .@cid;
+		dispbottom .@who$ + ": job level " + readparam(JobLevel, .@cid) + ".";
+	}
+	callsub L_KSnap, .@cid;	// 0.3.11: not a kill
+	end;
+
+// 0.3.21 (Sensei): a 2nd class and its High class (rebirth) are one tier now, as in the game ($@srv_tm_<job> = that
+// tier). Records kept before (srv_h<i>$ job levels, srv_bp<i>$ bought points, one place per tier) had them apart:
+// the 2nd class's place goes, the High class's record takes it. Once per Servant (srv_hv<i> 2); new ones start at 2.
+L_HMig:
+	.@i = getarg(0) - .base;
+	if (getd("srv_hv" + .@i) >= 2)
+		return;
+	setd "srv_hv" + .@i, 2;
+	.@m = getd("$@srv_tm_" + readparam(Class, getarg(0)));
+	if (.@m <= 0)
+		return;
+	setarray .@vn$[0], "srv_h", "srv_bp";
+	for (.@v = 0; .@v < 2; .@v++) {
+		deletearray .@h$;
+		explode(.@h$, getd(.@vn$[.@v] + .@i + "$"), ",");
+		.@n = getarraysize(.@h$);
+		if (.@n <= .@m)
+			continue;
+		.@o$ = "";
+		.@w = 0;
+		for (.@q = 0; .@q < .@n; .@q++) {
+			if (.@q == .@m)
+				continue;
+			if (.@w)
+				.@o$ += ",";
+			.@o$ += .@h$[.@q];
+			.@w++;
+		}
+		setd .@vn$[.@v] + .@i + "$", .@o$;
+	}
+	return;
+
+L_SkPoints:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	callsub L_HMig, .@cid;
+	.@cls = readparam(Class, .@cid);
+	deletearray .@tj$;
+	explode(.@tj$, getd("$@srv_tj_" + .@cls + "$"), ",");
+	.@nt = getarraysize(.@tj$);
+	deletearray .@h$;
+	explode(.@h$, getd("srv_h" + .@i + "$"), ",");
+	deletearray .@bp$;
+	explode(.@bp$, getd("srv_bp" + .@i + "$"), ",");	// points bought for finished tiers (skbuy)
+	.@o$ = "";
+	for (.@t = 0; .@t < .@nt; .@t++) {
+		if (.@t == .@nt - 1)
+			.@p = readparam(JobLevel, .@cid) - 1;
+		else if (atoi(.@h$[.@t]) > 0)
+			.@p = atoi(.@h$[.@t]) - 1;
+		else
+			.@p = atoi(.@tj$[.@t]) - 1;
+		if (.@t < .@nt - 1)
+			.@p += atoi(.@bp$[.@t]);
+		.@o$ += (.@t ? "," : "") + max(0, min(.@p, atoi(.@tj$[.@t]) - 1));
+	}
+	return .@o$;
+
+// Put a Servant's skills at your build (srv_sk<i>$; "" = not managed, it keeps what the game gives). Only skills of
+// its job's tree, only its own (permanent / engine-granted) levels, never a card's or a copied one. getarg(1) = its
+// account id. Then the engine is asked to sort its skill rotation again (it lists the skills when it appears).
+// 0.3.5: also takes away skills from outside its job's tree (they showed in Skill Etc). The engine grants a job's
+// tree with ADDSKILL_PERMANENT_GRANTED, and pc_calc_skilltree (pc.cpp) never clears SKILL_FLAG_PERM_GRANTED at a job
+// change, so every class it passed through left its skills (Two-Hand Sword Mastery and the Swordsman quest skills on a
+// Super Novice that was a Crusader for a moment). Novice's Basic Skill / First Aid / Trick Dead stay.
+L_Skills:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@i = .@cid - .base;
+	.@b$ = callsub(L_VGet, "srv_sk", .@i);
+	.@ts$ = getd("$@srv_ts_" + readparam(Class, .@cid) + "$");
+	if (.@ts$ == "")
+		return;
+	deletearray .@bb$;
+	if (.@b$ != "-")
+		explode(.@bb$, .@b$, ",");
+	for (.@q = 0; .@q < getarraysize(.@bb$); .@q++) {
+		explode(.@f$, .@bb$[.@q], ":");
+		.@wi[.@q] = atoi(.@f$[0]);
+		.@wl[.@q] = atoi(.@f$[1]);
+	}
+	// 0.3.28: its Skill Essence skills (srv_es<i>$ "id:lv,...") stay, at least at their essence level
+	.@es$ = callsub(L_VGet, "srv_es", .@i);
+	deletearray .@xx$;
+	if (.@es$ != "")
+		explode(.@xx$, .@es$, ",");
+	.@nx = getarraysize(.@xx$);
+	for (.@q = 0; .@q < .@nx; .@q++) {
+		explode(.@f$, .@xx$[.@q], ":");
+		.@xi[.@q] = atoi(.@f$[0]);
+		.@xl[.@q] = atoi(.@f$[1]);
+	}
+	getskilllist .@cid;
+	.@nh = getvar(@skilllist_count, .@cid);
+	for (.@q = 0; .@q < .@nh; .@q++) {
+		.@hi[.@q] = getvar(@skilllist_id[.@q], .@cid);
+		.@hl[.@q] = getvar(@skilllist_lv[.@q], .@cid);
+		.@hf[.@q] = getvar(@skilllist_flag[.@q], .@cid);
+	}
+	.@nc = 0;
+	.@tc$ = "," + .@ts$ + ",";	// "tier:id:max": ":id:" is the id field
+	for (.@q = 0; .@q < .@nh; .@q++) {
+		if (.@hl[.@q] <= 0 || (.@hf[.@q] != 0 && .@hf[.@q] != 3) || .@hi[.@q] == 1 || .@hi[.@q] == 142 || .@hi[.@q] == 143)
+			continue;
+		if (compare(.@tc$, ":" + .@hi[.@q] + ":") && .@hi[.@q] != 50 && .@hi[.@q] != 210 && .@hi[.@q] != 211)
+			continue;	// 0.3.15: Snatcher / Mug always go (Sensei: stealing items / zeny), also when the game grants the tree
+		if (inarray(.@xi, .@hi[.@q]) >= 0)
+			continue;	// 0.3.28: a Skill Essence skill (set below)
+		.@ci[.@nc] = .@hi[.@q];
+		.@cl[.@nc] = 0;
+		.@nc++;
+	}
+	// 0.3.28: Skill Essence skills from outside its tree at their essence level (in its tree: the loop below)
+	for (.@q = 0; .@q < .@nx; .@q++) {
+		.@sid = .@xi[.@q];
+		if (compare(.@tc$, ":" + .@sid + ":"))
+			continue;
+		.@y = inarray(.@hi, .@sid);
+		.@have = 0;
+		if (.@y >= 0) {
+			if (.@hf[.@y] != 0 && .@hf[.@y] != 3)
+				continue;	// a card's skill, a copied one: not Servant's
+			.@have = .@hl[.@y];
+			if (.@hf[.@y] == 0)
+				.@have = -1;	// set again as flag 3
+		}
+		if (.@have != .@xl[.@q]) {
+			.@ci[.@nc] = .@sid;
+			.@cl[.@nc] = .@xl[.@q];
+			.@nc++;
+		}
+	}
+	if (.@b$ == "" && .@nc == 0)
+		return;
+	deletearray .@e$;
+	if (.@b$ != "")
+		explode(.@e$, .@ts$, ",");	// not managed: only the skills from outside its tree go
+	for (.@q = 0; .@q < getarraysize(.@e$); .@q++) {
+		explode(.@f$, .@e$[.@q], ":");
+		.@sid = atoi(.@f$[1]);
+		.@x = inarray(.@wi, .@sid);
+		.@want = 0;
+		if (.@x >= 0)
+			.@want = .@wl[.@x];	// (not with ?: : it works out both sides, and .@wl[-1] is no index)
+		if (compare($@srv_quest$, "," + .@sid + ","))
+			.@want = atoi(.@f$[2]);	// 0.3.21: quest skills at their highest level, free
+		.@z = inarray(.@xi, .@sid);
+		if (.@z >= 0) {
+			if (.@xl[.@z] > .@want)
+				.@want = .@xl[.@z];	// 0.3.28: learned from an essence before it was in its tree (a job change)
+		}
+		if (.@sid == 50 || .@sid == 210 || .@sid == 211)
+			.@want = 0;	// 0.3.15: Snatcher / Mug off; their points stay in the build (other skills need them)
+		.@y = inarray(.@hi, .@sid);
+		.@have = 0;
+		if (.@y >= 0) {
+			if (.@hf[.@y] != 0 && .@hf[.@y] != 3)	// SKILL_FLAG_PERMANENT 0, SKILL_FLAG_PERM_GRANTED 3 (mmo.hpp; no script constants)
+				continue;	// a card's skill, a copied one: not Servant's
+			.@have = .@hl[.@y];
+			if (.@hf[.@y] == 0 && .@want > 0)
+				.@have = -1;	// 0.3.6: a flag-0 level (Servant before 0.3.6) is set again as flag 3 (see below)
+		}
+		if (.@have != .@want) {
+			.@ci[.@nc] = .@sid;
+			.@cl[.@nc] = .@want;
+			.@nc++;
+		}
+	}
+	if (.@nc == 0) {
+		callsub L_Mount, .@cid;
+		callsub L_Relist, .@cid;
+		return;
+	}
+	.@me = getcharid(3);
+	if (!attachrid(.@aid))
+		return;
+	for (.@q = 0; .@q < .@nc; .@q++)
+		skill .@ci[.@q], .@cl[.@q], 3;	// 0.3.6: flag 3 (ADDSKILL_PERMANENT_GRANTED), as the engine grants; level 0 takes it away
+	// 0.3.6, why flag 3 and not 0 (the cause of "passives / skills do nothing"): every status_calc_pc runs
+	// pc_calc_skilltree (pc.cpp), which first clears the id of every flag-0 skill and gives it back only if the tree
+	// of pc_calc_skilltree_normalize_job allows it. With skillup_limit on, that job is worked out from the flag-0
+	// points spent (pc_calc_skillpoint): under 9 (Novice's Basic Skill, which the engine grants as flag 3, so it never
+	// counts) -> the Novice tree; past that, under the 1st job's max job level - 1 more -> the 1st job's tree; and so
+	// on per tier. A Servant the engine moved on at base 40 with job 30, or any build that doesn't spend a whole
+	// tier plus 9, lost its later tiers' skills at every recalculation: pc_checkskill returned 0, so its passives
+	// did nothing and status_calc_pc wiped what L_Skills had just set. pc_calc_skilltree never touches flag 3.
+	// 0.3.6: and its status worked out again for sure (passives: Faith's MaxHP, Owl's Eye...). pc_skill only asks
+	// status_calc_pc with SCO_NONE, which status_calc_bl_ (status.cpp) holds back while the Servant has hits on
+	// their way (delayed_damage, battle.cpp: done when the last lands, or never if it was gone meanwhile).
+	// recalculatestat = status_calc_pc(sd, SCO_FORCE), not held.
+	recalculatestat;
+	attachrid(.@me);
+	callsub L_Mount, .@cid;
+	callsub L_Relist, .@cid;
+	return;
+
+// 0.3.23 (Sensei): the engine puts a Servant on its mount / gives it a falcon, warg or Mado Gear when it appears and at
+// a job change (population_engine_sync_shell_vehicle), while it still has the whole tree; once L_Skills has taken a
+// skill away, what came with it goes: dragon / Peco (Riding 63, Dragon Training 2007), falcon (127), warg (2240),
+// warg riding (2241), Mado Gear (2255). It comes back when you give it the skill.
+L_Mount:
+	.@cid = getarg(0);
+	getskilllist .@cid;
+	.@n = getvar(@skilllist_count, .@cid);
+	.@has$ = ",";
+	for (.@q = 0; .@q < .@n; .@q++)
+		if (getvar(@skilllist_lv[.@q], .@cid) > 0)
+			.@has$ += getvar(@skilllist_id[.@q], .@cid) + ",";
+	setarray .@op[0], OPTION_RIDING, OPTION_DRAGON, OPTION_FALCON, OPTION_WUG, OPTION_WUGRIDER, OPTION_MADOGEAR;
+	setarray .@sk[0], 63, 2007, 127, 2240, 2241, 2255;
+	for (.@q = 0; .@q < 6; .@q++) {
+		if (!checkoption(.@op[.@q], .@cid))
+			continue;
+		if (.@q == 0 && compare(.@has$, ",63,"))
+			continue;
+		if (.@q == 1 && compare(.@has$, ",2007,"))
+			continue;
+		if (.@q > 1 && compare(.@has$, "," + .@sk[.@q] + ","))
+			continue;
+		setoption .@op[.@q], 0, .@cid;
+	}
+	return;
+
+// The engine lists a companion's skill rotation when it appears: a change of its skill choice lists it again.
+L_Relist:
+	// 0.3.2: the engine's rotation casts its class list at the list's own levels, also skills the Servant has at 0
+	// (Gloria at 0/10). So its skill choice is set to exactly the skills of your build that have a level
+	// ("@companion skills <name> <id,id,...>", "none" when there are none; the engine keeps only those it can use).
+	// Sent only when that list changed (@srv_sel_<cid>$), so the chat box doesn't fill up. Build "" = not managed.
+	// 0.3.4: with a Use list (srv_u<i>$) Servant casts by itself (L_Cast): the engine's choice is "none".
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	.@b$ = callsub(L_VGet, "srv_sk", .@i);
+	.@use = callsub(L_UGet, .@i) != "";
+	if (.@b$ == "" && !.@use)
+		return;
+	.@sel$ = "";
+	if (.@b$ != "-" && .@b$ != "" && !.@use) {
+		deletearray .@bb$;
+		explode(.@bb$, .@b$, ",");
+		for (.@q = 0; .@q < getarraysize(.@bb$); .@q++) {
+			explode(.@f$, .@bb$[.@q], ":");
+			if (atoi(.@f$[1]) > 0 && getstrlen(.@sel$) < 190)
+				.@sel$ += (.@sel$ != "" ? "," : "") + atoi(.@f$[0]);
+		}
+	}
+	if (.@sel$ == "")
+		.@sel$ = "none";
+	if (getd("@srv_sel_" + .@cid + "$") == .@sel$)
+		return;
+	setd "@srv_sel_" + .@cid + "$", .@sel$;
+	atcommand "@companion skills " + strcharinfo(0, .@cid) + " " + .@sel$;
+	return;
+
+// 0.3.4 Use tab: the skills of srv_u<i>$ that it has, with their levels, for L_Cast:
+// @srv_q<c>_<cid>$ = "id:lv,..." per list (c = 0 attack, 1 self buff, 2 party buff), @srv_qf_<cid> = player first.
+// Only its own levels (flag 0 / 3, not a card's or a copied one). Every 2 s, and after a change in the Use tab.
+L_UseQ:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	.@u$ = callsub(L_UGet, .@i);
+	for (.@c = 0; .@c < 3; .@c++)
+		setd "@srv_q" + .@c + "_" + .@cid + "$", "";
+	if (.@u$ == "")
+		return;
+	explode(.@g$, .@u$, ";");
+	setd "@srv_qf_" + .@cid, atoi(.@g$[3]);
+	getskilllist .@cid;
+	.@nh = getvar(@skilllist_count, .@cid);
+	for (.@q = 0; .@q < .@nh; .@q++) {
+		.@hi[.@q] = getvar(@skilllist_id[.@q], .@cid);
+		.@hl[.@q] = getvar(@skilllist_lv[.@q], .@cid);
+		.@hf[.@q] = getvar(@skilllist_flag[.@q], .@cid);
+	}
+	for (.@c = 0; .@c < 3; .@c++) {
+		if (.@g$[.@c] == "-" || .@g$[.@c] == "")
+			continue;
+		deletearray .@ids$;
+		explode(.@ids$, .@g$[.@c], ",");
+		.@o$ = "";
+		for (.@q = 0; .@q < getarraysize(.@ids$); .@q++) {
+			deletearray .@f$;
+			explode(.@f$, .@ids$[.@q], ":");	// 0.3.5: "id:lv" = cast at that level (at most the level it has)
+			.@sid = atoi(.@f$[0]);
+			.@y = inarray(.@hi, .@sid);
+			if (.@y < 0)
+				continue;
+			if (.@hl[.@y] <= 0 || .@hf[.@y] == 2)	// 0.3.29: gear / card skills (flag 1, 10+) cast too; not a copied one
+				continue;
+			.@lv = .@hl[.@y];
+			if (getarraysize(.@f$) > 1 && atoi(.@f$[1]) > 0)
+				.@lv = min(.@lv, atoi(.@f$[1]));
+			.@o$ += (.@o$ != "" ? "," : "") + .@sid + ":" + .@lv;
+		}
+		setd "@srv_q" + .@c + "_" + .@cid + "$", .@o$;
+	}
+	return;
+
+// 0.3.4 Use tab: the Servant casts the skills you picked, in your order (L_UseQ). Every 0.5 s, the first that fits:
+//   1. Party Buff, skill by skill: someone of the party in its range without its status (a heal: below 70 % HP).
+//      Order of the party: with Player Priority you, then this Servant, then the other Servants; without it this
+//      Servant, the other Servants, then you. A Self skill that reaches the party (Magnificat, Gloria, Angelus) is
+//      cast when someone within its area lacks the status. A ground one (Safety Wall) only on someone a monster is
+//      after; Sanctuary below 70 % HP, on that person's cell.
+//   2. Self Buff, skill by skill: it lacks the status.
+//   3. Attack, skill by skill: the nearest monster within its range that is after you or one of your Servants
+//      (its target, so it doesn't start fights); a Self attack (Magnum Break) when one is within its area; a ground
+//      one (Storm Gust) on that monster's cell.
+// A script can't see whether a cast worked (unitskilluseid returns nothing) or whether the Servant is still busy,
+// so a skill just tried waits its "wait" (servant_cast.txt: attack = cooldown / after-cast delay, at least 0.6 s;
+// one that does no damage 10 s; buffs 1.5 s per person) and the next one in line goes meanwhile. Not enough SP:
+// skipped. The engine's own rotation is "none" for it (L_Relist), so only these are cast (and its plain attacks).
+L_Cast:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	if (getd("srv_u" + (.@cid - .base) + "$") == "")
+		return;
+	.@md = getd("srv_m" + (.@cid - .base));	// 0.3.7: its mode
+	if (.@md == 4)
+		return;	// Nothing: it only follows
+	.@now = gettimetick(0);
+	if (getd("@srv_ct_" + .@cid) - .@now > 0)
+		return;
+	setd "@srv_ct_" + .@cid, .@now + 450;
+	if (readparam(Hp, .@cid) <= 0)
+		return;
+	if (getmapxy(.@sm$, .@sx, .@sy, BL_PC, .@aid) != 0)
+		return;
+	.@sp = readparam(Sp, .@cid);
+	// the party, in buff order: char id, account id; .@ok = out on this map and alive
+	.@n = 0;
+	if (getd("@srv_qf_" + .@cid)) {
+		.@mc[.@n] = getcharid(0);
+		.@ma[.@n] = getcharid(3);
+		.@n++;
+	}
+	.@mc[.@n] = .@cid;
+	.@ma[.@n] = .@aid;
+	.@n++;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		if (@srv_c[.@k] == .@cid)
+			continue;
+		.@mc[.@n] = @srv_c[.@k];
+		.@ma[.@n] = @srv_a[.@k];
+		.@n++;
+	}
+	if (!getd("@srv_qf_" + .@cid)) {
+		.@mc[.@n] = getcharid(0);
+		.@ma[.@n] = getcharid(3);
+		.@n++;
+	}
+	for (.@m = 0; .@m < .@n; .@m++) {
+		.@ok[.@m] = 0;
+		.@hp[.@m] = 100;
+		.@mx[.@m] = 0;
+		.@my[.@m] = 0;
+		if (getmapxy(.@mm$, .@x, .@y, BL_PC, .@ma[.@m]) != 0 || .@mm$ != .@sm$)
+			continue;
+		if (readparam(Hp, .@mc[.@m]) <= 0)
+			continue;
+		.@ok[.@m] = 1;
+		.@mx[.@m] = .@x;
+		.@my[.@m] = .@y;
+		.@hp[.@m] = readparam(Hp, .@mc[.@m]) * 100 / max(1, readparam(MaxHp, .@mc[.@m]));
+	}
+	// monsters within 14 cells that are after one of the party (their target)
+	// 0.3.7: Aggressive also any within 12 cells of you, Roam any around itself
+	getmapxy(.@pm$, .@px, .@py, BL_PC);
+	.@ne = 0;
+	.@nm = getareaunits(BL_MOB, .@sm$, .@sx - 14, .@sy - 14, .@sx + 14, .@sy + 14, .@mob);
+	for (.@q = 0; .@q < .@nm; .@q++) {
+		if (!unitexists(.@mob[.@q]))
+			continue;
+		getunitdata .@mob[.@q], .@d;	// (a statement: it gives back a value only when it fails)
+		if (.@d[UMOB_HP] <= 0)
+			continue;
+		if (inarray(.@ma, .@d[UMOB_TARGETID]) < 0
+				&& (.@md != 2 || distance(.@sx, .@sy, .@d[UMOB_X], .@d[UMOB_Y]) > 9)
+				&& (.@md != 0 || .@pm$ != .@sm$ || distance(.@px, .@py, .@d[UMOB_X], .@d[UMOB_Y]) > 12))
+			continue;
+		.@ei[.@ne] = .@mob[.@q];
+		.@ex[.@ne] = .@d[UMOB_X];
+		.@ey[.@ne] = .@d[UMOB_Y];
+		.@et[.@ne] = .@d[UMOB_TARGETID];
+		.@ed[.@ne] = distance(.@sx, .@sy, .@d[UMOB_X], .@d[UMOB_Y]);
+		.@ne++;
+	}
+	if (@srv_dbg && getd("@srv_dt_" + .@cid) - .@now <= 0) {	// 0.3.10 @sdebug: once a second
+		setd "@srv_dt_" + .@cid, .@now + 1000;
+		.@nr = 999;
+		for (.@t = 0; .@t < .@ne; .@t++)
+			.@nr = min(.@nr, .@ed[.@t]);
+		dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": mode " + .@md + ", SP " + .@sp + ", monsters " + .@ne + " (nearest " + .@nr + "), atk list '" + getd("@srv_q0_" + .@cid + "$") + "', last was buff " + getd("@srv_lb_" + .@cid);
+	}
+	// party buffs, self buffs, attacks; 0.3.9: attacks first when the last cast was a buff
+	if (getd("@srv_lb_" + .@cid))
+		setarray .@ord[0], 0, 2, 1;
+	else
+		setarray .@ord[0], 2, 1, 0;
+	for (.@o = 0; .@o < 3; .@o++) {
+		.@c = .@ord[.@o];
+		setd "@srv_lb_" + .@cid, (.@c > 0);	// what a cast in this round would be (each cast returns at once)
+		.@q$ = getd("@srv_q" + .@c + "_" + .@cid + "$");
+		if (.@q$ == "")
+			continue;
+		if (.@c == 0 && (.@ne == 0 || .@md == 3))
+			continue;	// no monster to hit, or Support (no attacks)
+		deletearray .@qe$;
+		explode(.@qe$, .@q$, ",");
+		for (.@e = 0; .@e < getarraysize(.@qe$); .@e++) {
+			explode(.@f$, .@qe$[.@e], ":");
+			.@sid = atoi(.@f$[0]);
+			.@lv = atoi(.@f$[1]);
+			.@cs$ = getd("$@srv_cs_" + .@sid + "$");
+			if (.@cs$ == "")
+				continue;
+			deletearray .@w$;
+			explode(.@w$, .@cs$, ",");	// kind,shape,sc,range,area,wait,heal,sp per level
+			.@shape = atoi(.@w$[1]);
+			.@sc = atoi(.@w$[2]);
+			.@rng = max(1, atoi(.@w$[3]));
+			.@area = atoi(.@w$[4]);
+			.@wait = atoi(.@w$[5]);
+			.@heal = atoi(.@w$[6]);
+			deletearray .@spl$;
+			explode(.@spl$, .@w$[7], ":");
+			.@x = min(.@lv, getarraysize(.@spl$)) - 1;
+			.@x = max(0, .@x);	// 0.3.11: && evaluates both sides too
+			if (.@sp < atoi(.@spl$[.@x]))
+				continue;	// not enough SP
+			if (.@c == 1) {	// self buff (0.3.8: also a party buff on one person, on itself; a heal below 70 % HP)
+				if (.@heal) {
+					if (readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) >= 70)
+						continue;
+				} else if (.@sc <= 0 || getstatus(.@sc, 0, .@cid))
+					continue;
+				if (getd("@srv_w_" + .@cid + "_" + .@sid) - .@now > 0)
+					continue;
+				setd "@srv_w_" + .@cid + "_" + .@sid, .@now + .@wait;
+				if (@srv_dbg)
+					dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": self buff " + .@sid + " Lv " + .@lv;
+				setd "@srv_sb_" + .@cid, gettimetick(0) + 4000;	// 0.3.30: its own buff, no Persona line
+				unitskilluseid .@aid, .@sid, .@lv, .@aid;
+				return;
+			}
+			if (.@c == 2) {	// party buff
+				if (.@shape == 2) {	// on itself, reaches the party around it
+					if (getd("@srv_w_" + .@cid + "_" + .@sid) - .@now > 0)
+						continue;
+					.@need = 0;
+					for (.@m = 0; .@m < .@n && !.@need; .@m++) {
+						if (!.@ok[.@m] || distance(.@sx, .@sy, .@mx[.@m], .@my[.@m]) > max(1, .@area))
+							continue;
+						if (.@heal) {
+							if (.@hp[.@m] < 70)
+								.@need = 1;
+						} else if (.@sc > 0 && !getstatus(.@sc, 0, .@mc[.@m]))
+							.@need = 1;
+					}
+					if (!.@need)
+						continue;
+					setd "@srv_w_" + .@cid + "_" + .@sid, .@now + .@wait;
+					if (@srv_dbg)
+						dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": party buff " + .@sid + " Lv " + .@lv + " (area)";
+					setd "@srv_sb_" + .@cid, gettimetick(0) + 4000;	// 0.3.30: its own buff, no Persona line
+					unitskilluseid .@aid, .@sid, .@lv, .@aid;
+					return;
+				}
+				for (.@m = 0; .@m < .@n; .@m++) {
+					if (!.@ok[.@m] || distance(.@sx, .@sy, .@mx[.@m], .@my[.@m]) > .@rng)
+						continue;
+					if (.@heal) {
+						if (.@hp[.@m] >= 70)
+							continue;
+					} else if (.@sc <= 0 || getstatus(.@sc, 0, .@mc[.@m]))
+						continue;
+					if (.@shape == 1 && !.@heal && inarray(.@et, .@ma[.@m]) < 0)
+						continue;	// a ground buff (Safety Wall): only on someone a monster is after
+					if (getd("@srv_w_" + .@cid + "_" + .@sid + "_" + .@mc[.@m]) - .@now > 0)
+						continue;
+					setd "@srv_w_" + .@cid + "_" + .@sid + "_" + .@mc[.@m], .@now + .@wait;
+					if (@srv_dbg)
+						dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": party buff " + .@sid + " Lv " + .@lv + " on " + strcharinfo(0, .@mc[.@m]);
+					if (.@mc[.@m] == .@cid)
+						setd "@srv_sb_" + .@cid, gettimetick(0) + 4000;	// 0.3.30: its own buff, no Persona line
+					if (.@shape == 1)
+						unitskillusepos .@aid, .@sid, .@lv, .@mx[.@m], .@my[.@m];
+					else
+						unitskilluseid .@aid, .@sid, .@lv, .@ma[.@m];
+					return;
+				}
+				continue;
+			}
+			// attack
+			if (getd("@srv_w_" + .@cid + "_" + .@sid) - .@now > 0)
+				continue;
+			.@reach = .@rng;
+			if (.@shape == 2)
+				.@reach = max(1, .@area);
+			.@best = -1;
+			for (.@t = 0; .@t < .@ne; .@t++) {
+				if (.@ed[.@t] > .@reach)
+					continue;
+				// 0.3.11: not "best < 0 || ed[t] < ed[best]": a script evaluates both sides of || and ed[-1]
+				// ended the whole script (index out of range) whenever a monster was in reach -> no attack ever
+				if (.@best < 0)
+					.@best = .@t;
+				else if (.@ed[.@t] < .@ed[.@best])
+					.@best = .@t;
+			}
+			if (.@best < 0) {
+				if (@srv_dbg)
+					dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": attack " + .@sid + " - no monster within " + .@reach;
+				continue;
+			}
+			if (@srv_dbg)
+				dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": attack " + .@sid + " Lv " + .@lv + " on " + .@ei[.@best] + " at " + .@ed[.@best] + " (reach " + .@reach + ")";
+			setd "@srv_w_" + .@cid + "_" + .@sid, .@now + .@wait;
+			// 0.3.9: stop first, so the cast starts now (a walking PC's cast waits for the next cell and gets lost)
+			unitstopwalk .@aid, USW_FIXPOS|USW_FORCE_STOP;
+			if (.@shape == 2)
+				unitskilluseid .@aid, .@sid, .@lv, .@aid;
+			else if (.@shape == 1)
+				unitskillusepos .@aid, .@sid, .@lv, .@ex[.@best], .@ey[.@best];
+			else
+				unitskilluseid .@aid, .@sid, .@lv, .@ei[.@best];
+			return;
+		}
+	}
+	return;
+
+// 0.3.7 Mode marker: every mode but Aggressive puts a status on the Servant that does nothing by itself (recall-item
+// timers of other servers' towns, never started on this one); db/population_strategy.yml reads it (self_<status>).
+// 1 Passive SC_GUARDIAN_RECALL, 2 Roam SC_ALL_NIFLHEIM_RECALL, 3 Support SC_ECLAGE_RECALL, 4 Nothing SC_RETURN_TO_ELDICASTES.
+// Every 0.25 s (L_Fast): death takes them away, and the mode can change.
+L_Mode:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@md = getd("srv_m" + (.@cid - .base));
+	setarray .@mk[1], SC_GUARDIAN_RECALL, SC_ALL_NIFLHEIM_RECALL, SC_ECLAGE_RECALL, SC_RETURN_TO_ELDICASTES;
+	if (readparam(Hp, .@cid) <= 0)
+		return;
+	for (.@q = 1; .@q <= 4; .@q++) {
+		if (.@q == .@md) {
+			if (!getstatus(.@mk[.@q], 0, .@cid))
+				sc_start .@mk[.@q], 3600000, 1, 10000, SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_NORATEDEF, .@aid;
+		} else if (getstatus(.@mk[.@q], 0, .@cid))
+			sc_end .@mk[.@q], .@aid;
+	}
+	return;
+
+// 0.3.7 Roam: the engine keeps it in the companion's row (roam column). Read every 2 s for your Servants that are
+// out: the Companions window's Roam / Follow buttons and its Recall (which ends roaming) change it there, so the mode
+// follows: roaming -> Roam; Roam but no longer roaming -> Aggressive. Only while the server allows roaming.
+L_RoamSync:
+	if (!@srv_cnt || !getbattleflag("population_engine_companion_roam"))
+		return;
+	.@n = query_sql("SELECT `shell_index`, `roam` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+		+ " AND `owner_char_id` IN (0, " + getcharid(0) + ")", .@ri, .@rr);
+	for (.@q = 0; .@q < .@n; .@q++) {
+		if (inarray(@srv_c, .base + .@ri[.@q]) < 0)
+			continue;
+		.@md = getd("srv_m" + .@ri[.@q]);
+		if (.@rr[.@q] && .@md != 2)
+			setd "srv_m" + .@ri[.@q], 2;
+		else if (!.@rr[.@q] && .@md == 2)
+			setd "srv_m" + .@ri[.@q], 0;
+	}
+	return;
+
+// 0.3.5: get the engine to save a Servant's job to its row. A mod can't write the database any more (app 1.8.9:
+// query_sql logs in as ragnarok_mods, SELECT only). The engine saves job_id, levels and stats whenever its base or
+// job level (or worn gear) changes (population_engine_persist_companion_gear, gear hash), so the job level goes 1
+// step here and back at the next 0.25 s look (L_Fast): two saves, the last one with the right job level.
+L_Save:
+	.@cid = getarg(0);
+	.@jl = readparam(JobLevel, .@cid);
+	if (getd("@srv_pn_" + .@cid) > 0)
+		return;	// one already on its way
+	setd "@srv_pn_" + .@cid, .@jl;
+	if (.@jl > 1)
+		set JobLevel, .@jl - 1, .@cid;
+	else
+		set JobLevel, .@jl + 1, .@cid;
+	return;
+
+// The fast look (every 0.25 s): a Servant out now that wasn't out at the last look has just appeared.
+L_Fast:
+	callsub L_Party;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		.@pn = getd("@srv_pn_" + @srv_c[.@k]);
+		if (.@pn > 0) {	// L_Save: its job level back
+			setd "@srv_pn_" + @srv_c[.@k], 0;
+			set JobLevel, .@pn, @srv_c[.@k];
+			callsub L_KSnap, @srv_c[.@k];	// 0.3.11: not a kill
+		}
+		callsub L_Path, @srv_c[.@k], @srv_a[.@k];
+		// 0.3.2: no Silence any more (it came back at every appearance: a summon, every warp / map change, a
+		// recall after death, which looked like a Silence loop). Instead its build is put back at once and again at
+		// every look (0.25 s) for 2 s after it appeared, in case the engine grants its tree a little later.
+		if (inarray(@srv_on, @srv_c[.@k]) < 0)
+			setd "@srv_fx_" + @srv_c[.@k], gettimetick(0) + 2000;
+		if (getd("@srv_fx_" + @srv_c[.@k]) - gettimetick(0) > 0 && getd("srv_sk" + (@srv_c[.@k] - .base) + "$") != "")
+			callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
+		callsub L_Mode, @srv_c[.@k], @srv_a[.@k];
+		callsub L_Cast, @srv_c[.@k], @srv_a[.@k];
+		callsub L_PWatch, @srv_c[.@k], inarray(@srv_on, @srv_c[.@k]) < 0;	// 0.3.30 Persona
+	}
+	callsub L_KillShare;	// 0.3.11
+	deletearray @srv_on;
+	if (@srv_cnt)
+		copyarray @srv_on[0], @srv_c[0], @srv_cnt;
+	return;
+
+// Path (srv_p<i>, the 4th job it is headed for). The engine moves a companion on by itself, picking a branch at
+// random (population_engine.cpp pop_companion_next_job). Seen here within 0.25 s: when its class changed from one
+// on its path to one that is not, it is changed to its path's class of the same stage. A job given by hand
+// (@sjob) off the path is left alone until it is back on the path. Taekwon, Ninja and Gunslinger, which the
+// engine never moves on, are moved on here at base 40 (the engine's gate for a 1st job).
+L_Path:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@i = .@cid - .base;
+	.@cls = readparam(Class, .@cid);
+	.@last = getd("@srv_jc_" + .@cid);	// the class seen last + 1 (0 = not seen yet)
+	if (.@last > 0 && .@last - 1 != .@cls)
+		setd "@srv_sel_" + .@cid + "$", "";	// a new class: its skill choice is sent again (L_Relist)
+	setd "@srv_jc_" + .@cid, .@cls + 1;
+	callsub L_JobRec, .@cid;	// 0.3.6
+	.@p = getd("srv_p" + .@i);
+	if (.@p <= 0)
+		return;
+	if (getd("srv_n" + .@i + "$") != strcharinfo(0, .@cid))
+		return;
+	.@pc$ = getd("$@srv_path_" + .@p + "$");
+	if (.@pc$ == "")
+		return;
+	explode(.@ch$, .@pc$, ",");
+	for (.@q = 0; .@q < 8; .@q++)
+		.@ch[.@q] = atoi(.@ch$[.@q]);
+	.@st = callsub(L_Stage, .@cls);
+	.@bl = readparam(BaseLevel, .@cid);
+	.@jl = readparam(JobLevel, .@cid);
+	.@want = -1;
+	// 0.3.4: the Hyper Novice path never has a Swordsman ... Gypsy (1-21) or a High / trans job (4001-4022): such a
+	// class is put back to Super Novice whenever it is seen (also after a relog, when the change above wasn't seen),
+	// unless you gave it that job with @sjob.
+	// 0.3.5: checked FIRST, and a Novice from base 10 on is made a Super Novice too. The engine rolls a Novice into a
+	// random 1st job at base 10 and moves a 1st job on at base 40, both every 0.1 s: past base 40 (@sblvl) a Novice
+	// went Novice -> 1st -> 2nd before L_Path looked, the rule below put it back to the class it had (Novice), and
+	// the engine rolled again: Crusader -> Novice, Dancer -> Novice, ... in a loop.
+	if (.@p == 4307 && ((.@cls == 0 && .@bl >= 10) || (.@cls >= 1 && .@cls <= 21) || (.@cls >= 4001 && .@cls <= 4022)) && getd("@srv_hj_" + .@cid) != .@cls + 1)
+		.@want = 23;
+	// (nested ifs: no .@ch[-1])
+	if (.@want < 0 && .@last > 0 && .@last - 1 != .@cls && .@st >= 0) {
+		if (.@ch[.@st] >= 0 && .@ch[.@st] != .@cls && inarray(.@ch, .@last - 1) >= 0)
+			.@want = .@ch[.@st];
+	}
+	// 0.3.4: a change to a class its path has no place for at that stage (Super Novice -> some 2nd job on the Hyper
+	// Novice path): back to the class it had.
+	if (.@want < 0 && .@last > 0 && .@last - 1 != .@cls && .@st >= 0 && inarray(.@ch, .@cls) < 0 && inarray(.@ch, .@last - 1) >= 0) {
+		if (.@ch[.@st] < 0 && (.@last - 1 != 0 || .@bl < 10))
+			.@want = .@last - 1;	// (0.3.5: never back to Novice past base 10: the engine would roll it on again)
+	}
+	// steps the engine has no rule for (population_engine.cpp kPopJobAdvanceTable), on their official gates
+	if (.@want < 0 && .@st == 1 && .@cls == .@ch[1] && .@ch[2] >= 0 && .@bl >= 40) {
+		if (.@cls == 4046 || .@cls == 24 || .@cls == 25)
+			.@want = .@ch[2];
+	}
+	if (.@want < 0 && .@ch[6] >= 0 && .@bl >= 99) {
+		// Star Gladiator / Soul Linker -> Star Emperor / Soul Reaper (base 99, job 50); Super Novice -> Expanded (base 99, job 99)
+		if (((.@cls == 4047 || .@cls == 4049) && .@jl >= 50) || (.@cls == 23 && .@jl >= 99))
+			.@want = .@ch[6];
+	}
+	if (.@want < 0 && .@bl >= 200 && .@jl >= 70 && (.@cls == 4239 || .@cls == 4240 || .@cls == 4190))
+		.@want = .@ch[7];	// Star Emperor / Soul Reaper / Expanded Super Novice -> their 4th job
+	if (.@want < 0)
+		return;
+	callsub L_Flip, .@cid, .@aid, .@want;
+	setd "@srv_jc_" + .@cid, readparam(Class, .@cid) + 1;
+	if (readparam(Class, .@cid) == .@cls)
+		setd "@srv_hj_" + .@cid, .@cls + 1;	// refused: don't ask again every 0.25 s (L_Flip said so in the chat box)
+	return;
+
+// 0.3.6: the job level of the class it has, kept in srv_cl<i> while srv_cj<i> is still that class (L_Exp turns it
+// into the tier's last job level when it sees a new class). L_Exp alone (every 2 s) missed the last levels when
+// L_Path moved it on within 0.25 s (Super Novice @sjlvl 99 -> Expanded: the Super Novice tier kept job 1 = 0 points).
+// Not while L_Save's job level nudge is on (@srv_pn_<cid>: L_Fast puts the level back first).
+L_JobRec:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	callsub L_HMig, .@cid;	// 0.3.21: before anything is written in the new layout
+	if (getd("@srv_pn_" + .@cid) > 0 || getd("srv_n" + .@i + "$") != strcharinfo(0, .@cid))
+		return;
+	.@cls = readparam(Class, .@cid);
+	if (getd("srv_cj" + .@i) == 0)
+		setd "srv_cj" + .@i, .@cls;
+	if (getd("srv_cj" + .@i) == .@cls)
+		setd "srv_cl" + .@i, readparam(JobLevel, .@cid);
+	return;
+
+// Stage of a class: 0 Novice, 1 1st (and Super Novice, Taekwon, Gunslinger, Ninja, Summoner), 2 2nd, 3 High Novice,
+// 4 High 1st, 5 trans, 6 3rd, 7 4th; -1 other.
+L_Stage:
+	.@c = getarg(0);
+	if (.@c == 0)
+		return 0;
+	if ((.@c >= 1 && .@c <= 6) || .@c == 23 || .@c == 24 || .@c == 25 || .@c == 4046 || .@c == 4218)
+		return 1;
+	if ((.@c >= 7 && .@c <= 21) || (.@c >= 4047 && .@c <= 4049) || .@c == 4211 || .@c == 4212 || .@c == 4215)
+		return 2;
+	if (.@c == 4001)
+		return 3;
+	if (.@c >= 4002 && .@c <= 4007)
+		return 4;
+	if (.@c >= 4008 && .@c <= 4022)
+		return 5;
+	if ((.@c >= 4054 && .@c <= 4087) || .@c == 4190 || .@c == 4239 || .@c == 4240)
+		return 6;
+	if (.@c >= 4252 && .@c <= 4316)
+		return 7;
+	return -1;
+
+// Change a Servant's class to getarg(2) (its path). jobchange = pc_jobchange, the engine's own call: job level back
+// to 1 (the engine's change just did that too), stats and base level untouched, what the new class can't wear comes
+// off into its bag. Skills of the branch it left go; its skill build is put back; the engine lists its rotation
+// again. The new job is written to its row at once.
+L_Flip:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@want = getarg(2);
+	.@i = .@cid - .base;
+	.@old = readparam(Class, .@cid);
+	.@nm$ = strcharinfo(0, .@cid);
+	callsub L_JobRec, .@cid;	// 0.3.6: the job level it leaves this tier with (jobchange puts it to 1)
+	jobchange .@want, -1, .@cid;
+	if (readparam(Class, .@cid) != .@want) {
+		dispbottom "Servant: the game refused to make " + .@nm$ + " a " + jobname(.@want) + " (its path).";
+		return;
+	}
+	// skills of the old class's tree that the new one doesn't have
+	deletearray .@e$;
+	explode(.@e$, getd("$@srv_ts_" + .@want + "$"), ",");
+	for (.@q = 0; .@q < getarraysize(.@e$); .@q++) {
+		explode(.@f$, .@e$[.@q], ":");
+		.@ni[.@q] = atoi(.@f$[1]);
+	}
+	deletearray .@e$;
+	explode(.@e$, getd("$@srv_ts_" + .@old + "$"), ",");
+	for (.@q = 0; .@q < getarraysize(.@e$); .@q++) {
+		explode(.@f$, .@e$[.@q], ":");
+		.@oi[.@q] = atoi(.@f$[1]);
+	}
+	getskilllist .@cid;
+	.@nh = getvar(@skilllist_count, .@cid);
+	.@nc = 0;
+	for (.@q = 0; .@q < .@nh; .@q++) {
+		.@sid = getvar(@skilllist_id[.@q], .@cid);
+		.@fl = getvar(@skilllist_flag[.@q], .@cid);
+		if (.@fl != 0 && .@fl != 3)
+			continue;	// a card's skill, a copied one
+		if (getvar(@skilllist_lv[.@q], .@cid) > 0 && inarray(.@oi, .@sid) >= 0 && inarray(.@ni, .@sid) < 0) {
+			.@gone[.@nc] = .@sid;
+			.@nc++;
+		}
+	}
+	if (.@nc > 0) {
+		.@me = getcharid(3);
+		if (attachrid(.@aid)) {
+			for (.@q = 0; .@q < .@nc; .@q++)
+				skill .@gone[.@q], 0, 0;
+			recalculatestat;	// 0.3.6 (see L_Skills)
+			attachrid(.@me);
+		}
+	}
+	callsub L_Save, .@cid;	// 0.3.5: the engine saves the new job (no SQL)
+	callsub L_Skills, .@cid, .@aid;
+	callsub L_Relist, .@cid;
+	dispbottom "Servant: " + .@nm$ + " keeps to its path: " + jobname(.@old) + " -> " + jobname(.@want) + ".";
+	return;
+
+// EXP toward the next level: the engine saves a companion's levels but not its EXP, so a recall or a server
+// restart brings it back at 0 %. Servant keeps it (srv_e<i>$ = "base level,base exp,job level,job exp") and puts it
+// back when it comes back at the same level with 0 EXP.
+L_Exp:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	.@bl = readparam(BaseLevel, .@cid);
+	.@jl = readparam(JobLevel, .@cid);
+	.@bx = readparam(BaseExp, .@cid);
+	.@jx = readparam(JobExp, .@cid);
+	if (getd("srv_n" + .@i + "$") != strcharinfo(0, .@cid))
+		return;		// L_Keep sets the name first; another companion on this index starts over
+	.@e$ = getd("srv_e" + .@i + "$");
+	if (.@e$ != "") {
+		explode(.@v$, .@e$, ",");
+		if (.@bx == 0 && .@bl == atoi(.@v$[0]) && atoi(.@v$[1]) > 0 && atoi(.@v$[1]) < readparam(NextBaseExp, .@cid)) {
+			.@bx = atoi(.@v$[1]);
+			set BaseExp, .@bx, .@cid;
+			callsub L_KSnap, .@cid;	// 0.3.11: a repair, not a kill
+		}
+		if (.@jx == 0 && .@jl == atoi(.@v$[2]) && atoi(.@v$[3]) > 0 && atoi(.@v$[3]) < readparam(NextJobExp, .@cid)) {
+			.@jx = atoi(.@v$[3]);
+			set JobExp, .@jx, .@cid;
+			callsub L_KSnap, .@cid;	// 0.3.11: a repair, not a kill
+		}
+	}
+	setd "srv_e" + .@i + "$", .@bl + "," + .@bx + "," + .@jl + "," + .@jx;
+	// Skill points: the job level it reached in each tier. When its job changes, the old job's last job level is
+	// kept at that tier's place in srv_h<i>$ (tier = position in the generated $@srv_tj_<job>$ list).
+	.@cls = readparam(Class, .@cid);
+	.@oc = getd("srv_cj" + .@i);
+	if (.@oc && .@oc != .@cls && getd("$@srv_tj_" + .@oc + "$") != "") {
+		deletearray .@tj$;
+		explode(.@tj$, getd("$@srv_tj_" + .@oc + "$"), ",");
+		.@ti = getarraysize(.@tj$) - 1;
+		deletearray .@h$;
+		explode(.@h$, getd("srv_h" + .@i + "$"), ",");
+		.@h$[.@ti] = "" + getd("srv_cl" + .@i);
+		.@o$ = "";
+		for (.@q = 0; .@q < getarraysize(.@h$); .@q++)
+			.@o$ += (.@q ? "," : "") + .@h$[.@q];
+		setd "srv_h" + .@i + "$", .@o$;
+	}
+	setd "srv_cj" + .@i, .@cls;
+	setd "srv_cl" + .@i, .@jl;
+	// 0.3.6: tiers that had to be full for a step L_Path made (it moves these on only at that job level), for
+	// Servants that lost the points before 0.3.6: Super Novice 99 -> Expanded, Star Gladiator / Soul Linker 50 ->
+	// Star Emperor / Soul Reaper, Expanded / Star Emperor / Soul Reaper 70 -> their 4th job. A tier noted as 0 / ""
+	// already counts as full (L_SkPoints). The engine's own steps (1st -> 2nd at base 40) are not gated by job level:
+	// those keep the +1 buy button.
+	deletearray .@rt;
+	deletearray .@rq;
+	.@nr = 0;
+	if (.@cls == 4190 || .@cls == 4307) {
+		.@rt[.@nr] = 0;	.@rq[.@nr] = 99;	.@nr++;
+	}
+	if (.@cls == 4307) {
+		.@rt[.@nr] = 1;	.@rq[.@nr] = 70;	.@nr++;
+	}
+	if (.@cls == 4239 || .@cls == 4240 || .@cls == 4302 || .@cls == 4303) {
+		.@rt[.@nr] = 1;	.@rq[.@nr] = 50;	.@nr++;
+	}
+	if (.@cls == 4302 || .@cls == 4303) {
+		.@rt[.@nr] = 2;	.@rq[.@nr] = 70;	.@nr++;
+	}
+	if (.@nr > 0) {
+		deletearray .@h$;
+		explode(.@h$, getd("srv_h" + .@i + "$"), ",");
+		.@fix = 0;
+		for (.@q = 0; .@q < .@nr; .@q++) {
+			.@v = atoi(.@h$[.@rt[.@q]]);
+			if (.@v > 0 && .@v < .@rq[.@q]) {
+				.@h$[.@rt[.@q]] = "" + .@rq[.@q];
+				.@fix = 1;
+			}
+		}
+		if (.@fix) {
+			.@o$ = "";
+			for (.@q = 0; .@q < getarraysize(.@h$); .@q++)
+				.@o$ += (.@q ? "," : "") + .@h$[.@q];
+			setd "srv_h" + .@i + "$", .@o$;
+			dispbottom "Servant: " + strcharinfo(0, .@cid) + " gets back the skill points of the job levels it had to finish.";
+		}
+	}
+	return;
+
+// Idle spacing: while you stand still with no monster near, each Servant now and then walks to a random free cell
+// 1 to 3 cells from you (sometimes close, sometimes a bit off). db/population_strategy.yml holds it there (the
+// engine would walk it back to its fixed cell 2 cells away); the Entry_Queue_Apply_Delay status (harmless) marks
+// the walk, so the Hold lets it go meanwhile. Fights, heals and following are left to the engine.
+L_Stroll:
+	if (getmapxy(.@m$, .@x, .@y, BL_PC) != 0)
+		return;
+	.@now = gettimetick(2);
+	if (.@x != @srv_px || .@y != @srv_py || .@m$ != @srv_pm$) {
+		@srv_px = .@x;
+		@srv_py = .@y;
+		@srv_pm$ = .@m$;
+		@srv_still = .@now;
+		return;
+	}
+	if (.@now - @srv_still < 2)
+		return;
+	if (getareaunits(BL_MOB, .@m$, .@x - 14, .@y - 14, .@x + 14, .@y + 14) > 0)
+		return;
+	// where everyone stands, so nobody walks onto someone
+	.@nb = 0;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		if (getmapxy(.@cm$, .@cx, .@cy, BL_PC, @srv_a[.@k]) == 0 && .@cm$ == .@m$) {
+			.@bx[.@nb] = .@cx;
+			.@by[.@nb] = .@cy;
+			.@nb++;
+		}
+	}
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		.@aid = @srv_a[.@k];
+		if (getmapxy(.@cm$, .@cx, .@cy, BL_PC, .@aid) != 0 || .@cm$ != .@m$)
+			continue;
+		if (readparam(Hp, @srv_c[.@k]) <= 0)
+			continue;
+		if (getd("srv_m" + (@srv_c[.@k] - .base)) == 2)
+			continue;	// 0.3.7: roaming, not standing about you
+		if (max(.@cx - .@x, .@x - .@cx, .@cy - .@y, .@y - .@cy) > 4)
+			continue;	// still catching up with you
+		.@due = getd("@srv_wn_" + .@aid);
+		if (.@due > @srv_still && .@now < .@due)
+			continue;
+		if (.@due <= @srv_still) {
+			// you just stopped: first stroll in 0-3 s, so they don't all move at once
+			setd "@srv_wn_" + .@aid, .@now + rand(4);
+			if (getd("@srv_wn_" + .@aid) > .@now)
+				continue;
+		}
+		setd "@srv_wn_" + .@aid, .@now + 5 + rand(8);
+		for (.@t = 0; .@t < 12; .@t++) {
+			.@d = 1 + rand(3);
+			.@dx = rand(-.@d, .@d);
+			.@dy = rand(-.@d, .@d);
+			if (max(.@dx, -.@dx, .@dy, -.@dy) != .@d)
+				continue;
+			.@tx = .@x + .@dx;
+			.@ty = .@y + .@dy;
+			if (.@tx == .@cx && .@ty == .@cy)
+				continue;
+			if (!checkcell(.@m$, .@tx, .@ty, cell_chkpass))
+				continue;
+			for (.@q = 0; .@q < .@nb; .@q++) {
+				if (.@bx[.@q] == .@tx && .@by[.@q] == .@ty)
+					break;
+			}
+			if (.@q < .@nb)
+				continue;	// taken
+			.@w = max(.@tx - .@cx, .@cx - .@tx, .@ty - .@cy, .@cy - .@ty);
+			sc_start SC_ENTRY_QUEUE_APPLY_DELAY, 250 * .@w + 400, 1, 10000, SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_NORATEDEF, .@aid;
+			// a walk the engine cut short leaves rAthena's forced-walk flag set, and unitwalk refuses it till then
+			unitstopwalk .@aid, USW_FORCE_STOP;
+			unitwalk .@aid, .@tx, .@ty;
+			.@bx[.@nb] = .@tx;
+			.@by[.@nb] = .@ty;
+			.@nb++;
+			break;
+		}
+	}
+	return;
+
+// Your EXP now, for the EXP share: @srv_bx/bl/bn = base EXP, level, EXP for the next level; @srv_jx/jl/jn = job.
+// 0.3.11 (Sensei): EXP a Servant gets for its own kill is shared evenly too, like a normal party: you and the
+// Servants alive on its map get the same part (a 1st job with the same x0.5 base / x2.2 job as above, the killer
+// keeps its part as it is). The game gives scripts no kill event for a companion, so each Servant's EXP is watched
+// (every 0.25 s, L_Fast): what came in that Servant didn't give it (L_KSnap after each getexp / repair) is its kill.
+L_KillShare:
+	.@qr = getbattleflag("quest_exp_rate");
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		.@cid = @srv_c[.@k];
+		if (readparam(BaseLevel, .@cid) <= 0)
+			continue;
+		if (inarray(@srv_on, .@cid) < 0 || getd("@srv_kl_" + .@cid) <= 0) {	// just came out: start watching
+			callsub L_KSnap, .@cid;
+			continue;
+		}
+		.@bg = callsub(L_KGain, .@cid, 0);
+		.@jg = callsub(L_KGain, .@cid, 1);
+		callsub L_KSnap, .@cid;
+		if ((.@bg <= 0 && .@jg <= 0) || getcharid(1) == 0 || @srv_real != 1 || .@qr <= 0)
+			continue;
+		.@m$ = strcharinfo(3, .@cid);
+		deletearray .@sv;
+		.@n = 0;
+		for (.@q = 0; .@q < @srv_cnt; .@q++) {
+			if (@srv_c[.@q] != .@cid && strcharinfo(3, @srv_c[.@q]) == .@m$ && readparam(Hp, @srv_c[.@q]) > 0) {
+				.@sv[.@n] = @srv_c[.@q];
+				.@n++;
+			}
+		}
+		.@me = (strcharinfo(3) == .@m$ && Hp > 0);
+		.@all = .@n + .@me + 1;
+		if (.@all <= 1)
+			continue;
+		.@bs = max(0, .@bg) / .@all;
+		.@js = max(0, .@jg) / .@all;
+		if (.@bs <= 0 && .@js <= 0)
+			continue;
+		// the killer gives back all but its part
+		.@x = readparam(BaseExp, .@cid);
+		set BaseExp, .@x - min(.@x, .@bs * (.@all - 1)), .@cid;
+		.@x = readparam(JobExp, .@cid);
+		set JobExp, .@x - min(.@x, .@js * (.@all - 1)), .@cid;
+		callsub L_KSnap, .@cid;
+		for (.@q = 0; .@q < .@n; .@q++) {
+			.@b = .@bs;
+			.@j = .@js;
+			.@cl = readparam(Class, .@sv[.@q]);
+			if (((.@cl >= 1 && .@cl <= 6) || (.@cl >= 4002 && .@cl <= 4007)) && readparam(JobLevel, .@sv[.@q]) < 50) {
+				.@b = .@bs / 2;
+				.@j = .@js * 22 / 10;
+			}
+			getexp .@b * 100 / .@qr, .@j * 100 / .@qr, .@sv[.@q];
+			callsub L_KSnap, .@sv[.@q];
+		}
+		if (.@me) {
+			getexp .@bs * 100 / .@qr, .@js * 100 / .@qr;
+			callsub L_Snap;	// not counted again at your next kill
+		}
+	}
+	return;
+
+// 0.3.11: a Servant's EXP / levels now (for L_KillShare), and what it got since: getarg(1) 0 = base, 1 = job
+// (one level up counts what was left to that level; more, or a level down, counts 0)
+L_KSnap:
+	.@cid = getarg(0);
+	setd "@srv_kl_" + .@cid, readparam(BaseLevel, .@cid);
+	setd "@srv_kx_" + .@cid, readparam(BaseExp, .@cid);
+	setd "@srv_kn_" + .@cid, readparam(NextBaseExp, .@cid);
+	setd "@srv_jl_" + .@cid, readparam(JobLevel, .@cid);
+	setd "@srv_jx_" + .@cid, readparam(JobExp, .@cid);
+	setd "@srv_jn_" + .@cid, readparam(NextJobExp, .@cid);
+	return;
+L_KGain:
+	.@cid = getarg(0);
+	.@t$ = (getarg(1) ? "j" : "k");
+	if (getarg(1)) {
+		.@x = readparam(JobExp, .@cid); .@l = readparam(JobLevel, .@cid);
+	} else {
+		.@x = readparam(BaseExp, .@cid); .@l = readparam(BaseLevel, .@cid);
+	}
+	.@pl = getd("@srv_" + .@t$ + "l_" + .@cid);
+	.@px = getd("@srv_" + .@t$ + "x_" + .@cid);
+	.@g = 0;
+	if (.@pl > 0) {
+		if (.@l == .@pl)
+			.@g = .@x - .@px;
+		else if (.@l == .@pl + 1)
+			.@g = getd("@srv_" + .@t$ + "n_" + .@cid) - .@px + .@x;
+	}
+	return max(0, .@g);
+
+L_Snap:
+	@srv_bx = BaseExp;
+	@srv_bl = BaseLevel;
+	@srv_bn = NextBaseExp;
+	@srv_jx = JobExp;
+	@srv_jl = JobLevel;
+	@srv_jn = NextJobExp;
+	return;
+
+// EXP you got since the snapshot: getarg(0) 0 = base, 1 = job. Over one level up it adds what was left to that
+// level; more than one level at once, or no snapshot yet, counts as 0.
+L_Gain:
+	if (getarg(0) == 0) {
+		.@x = BaseExp; .@l = BaseLevel; .@px = @srv_bx; .@pl = @srv_bl; .@pn = @srv_bn;
+	} else {
+		.@x = JobExp; .@l = JobLevel; .@px = @srv_jx; .@pl = @srv_jl; .@pn = @srv_jn;
+	}
+	.@g = 0;
+	if (.@pl > 0) {
+		if (.@l == .@pl)
+			.@g = .@x - .@px;
+		else if (.@l == .@pl + 1)
+			.@g = .@pn - .@px + .@x;
+	}
+	return max(0, .@g);
+
+// What a Servant carries, "weight,limit,equipment pieces in its bag (not worn),potion stacks,ammo stacks"; weights
+// x10 as the game keeps them. The limit is Servant's own: 2000 + 30 per point of its STR (without bonuses).
+// (It reads the Servant's inventory list again: a caller fetches its own @inventorylist_* afterwards.)
+L_Room:
+	.@cid = getarg(0);
+	getinventorylist .@cid;
+	.@n = getvar(@inventorylist_count, .@cid);
+	.@eq = 0;
+	.@po = 0;
+	.@am = 0;
+	for (.@q = 0; .@q < .@n; .@q++) {
+		.@t = getiteminfo(getvar(@inventorylist_id[.@q], .@cid), ITEMINFO_TYPE);
+		if (.@t == IT_HEALING)
+			.@po++;
+		else if (.@t == IT_AMMO)
+			.@am++;
+		else if ((.@t == IT_WEAPON || .@t == IT_ARMOR || .@t == IT_SHADOWGEAR) && !getvar(@inventorylist_equip[.@q], .@cid))
+			.@eq++;
+	}
+	return readparam(Weight, .@cid) + "," + ((2000 + 30 * readparam(bStr, .@cid)) * 10) + "," + .@eq + "," + .@po + "," + .@am;
+
+// One of a Servant's items to you (getarg(2) = how many, default 1): getarg(0) its char id, getarg(1) the row in its @inventorylist_* (fresh from
+// getinventorylist <char id>). Everything about the piece comes along. A worn piece is taken off by delitemidx.
+L_Give:
+	.@c = getarg(0);
+	.@q = getarg(1);
+	.@id = getvar(@inventorylist_id[.@q], .@c);
+	for (.@o = 1; .@o <= 5; .@o++) {
+		.@oid[.@o - 1] = getvar(getd("@inventorylist_option_id" + .@o + "[" + .@q + "]"), .@c);
+		.@ova[.@o - 1] = getvar(getd("@inventorylist_option_value" + .@o + "[" + .@q + "]"), .@c);
+		.@opa[.@o - 1] = getvar(getd("@inventorylist_option_parameter" + .@o + "[" + .@q + "]"), .@c);
+	}
+	.@ident = getvar(@inventorylist_identify[.@q], .@c);
+	.@ref = getvar(@inventorylist_refine[.@q], .@c);
+	.@attr = getvar(@inventorylist_attribute[.@q], .@c);
+	.@c1 = getvar(@inventorylist_card1[.@q], .@c);
+	.@c2 = getvar(@inventorylist_card2[.@q], .@c);
+	.@c3 = getvar(@inventorylist_card3[.@q], .@c);
+	.@c4 = getvar(@inventorylist_card4[.@q], .@c);
+	.@gr = getvar(@inventorylist_enchantgrade[.@q], .@c);
+	.@am = getarg(2, 1);
+	if (!delitemidx(getvar(@inventorylist_idx[.@q], .@c), .@am, .@c))
+		return;
+	getitem4 .@id, .@am, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa;
+	return;
+
+// Points to raise a stat from 1 to getarg(0): the server's renewal cost (pc.cpp PC_STATUS_POINT_COST).
+L_Cost:
+	.@v = getarg(0);
+	.@c = 0;
+	for (.@x = 1; .@x < .@v; .@x++) {
+		if (.@x < 100)
+			.@c += 2 + (.@x - 1) / 10;
+		else
+			.@c += 16 + 4 * ((.@x - 100) / 5);
+	}
+	return .@c;
+
+// Keep a Servant on your build. getarg(0) = its char id, getarg(1) = a new build "s,a,v,i,d,l" or
+// "s,a,v,i,d,l,pow,sta,wis,spl,con,crt", or "" to keep the one you set.
+// Returns "ok|<free points>" or "err|<message>" (only for a new build that doesn't fit; then nothing changes).
+// Trait stats (4th jobs) work like the six stats: their own pool, 1 trait point per point, lowest 0.
+L_Keep:
+	.@cid = getarg(0);
+	.@new$ = getarg(1);
+	.@i = .@cid - .base;
+	setarray .@sp[0], bStr, bAgi, bVit, bInt, bDex, bLuk, bPow, bSta, bWis, bSpl, bCon, bCrt;
+	for (.@s = 0; .@s < 12; .@s++)
+		.@cur[.@s] = readparam(.@sp[.@s], .@cid);
+	.@pts = readparam(StatusPoint, .@cid);
+	.@tpts = readparam(TraitPoint, .@cid);
+	.@lv = readparam(BaseLevel, .@cid);
+	.@nm$ = strcharinfo(0, .@cid);
+	.@known = (getd("srv_n" + .@i + "$") == .@nm$ && getd("srv_t" + .@i + "$") != "");
+	if (.@known) {
+		if (.@lv < getd("srv_l" + .@i))
+			.@known = 0;	// reborn (or lost levels): its points start over, so does Servant
+	}
+	.@free = 0;
+	.@tfree = 0;
+	for (.@s = 0; .@s < 12; .@s++)
+		.@tgt[.@s] = .@cur[.@s];	// first sight: take the stats it has as its build
+	if (.@known) {
+		.@free = getd("srv_f" + .@i);
+		.@tfree = getd("srv_g" + .@i);
+		deletearray .@t$;
+		explode(.@t$, getd("srv_t" + .@i + "$"), ",");
+		.@n = getarraysize(.@t$);
+		for (.@s = 0; .@s < 6; .@s++)
+			.@tgt[.@s] = max(1, atoi(.@t$[.@s]));
+		if (.@n >= 12) {
+			for (.@s = 6; .@s < 12; .@s++)
+				.@tgt[.@s] = max(0, atoi(.@t$[.@s]));
+		}
+	}
+	if (.@new$ != "") {
+		deletearray .@t$;
+		explode(.@t$, .@new$, ",");
+		.@n = getarraysize(.@t$);
+		for (.@s = 0; .@s < 6; .@s++)
+			.@tgt[.@s] = max(1, atoi(.@t$[.@s]));
+		if (.@n >= 12) {
+			for (.@s = 6; .@s < 12; .@s++)
+				.@tgt[.@s] = max(0, atoi(.@t$[.@s]));
+		}
+	}
+	// 0.3.5: its points are exactly a player's of the same class and base level (pc_resetstate, pc.cpp):
+	//   stat points  = statpoint.yml Points(base level) + transcendent_status_points (52) for a trans class
+	//                  (JOBL_UPPER) or a primary 4th job (pc_is_primary_fourth)
+	//   trait points = statpoint.yml TraitPoints(base level) + trait_points_job_change (7), only for a 4th job
+	// whatever the engine gives (it adds points_per_level stat and trait points per level to every job outside
+	// ids 0-23 / 4001-4022: 3rd and 4th jobs, Taekwon, Ninja ... had far more than a player).
+	.@cls = readparam(Class, .@cid);
+	.@st = callsub(L_Stage, .@cls);
+	.@ea = eaclass(.@cls);
+	.@m4 = .@ea & EAJ_FOURTHMASK;
+	.@pool = $@srv_sp[min(200, .@lv)];
+	if ((.@ea & EAJL_UPPER) || (.@m4 >= EAJ_DRAGON_KNIGHT && .@m4 <= EAJ_SHADOW_CROSS) || (.@m4 >= EAJ_IMPERIAL_GUARD && .@m4 <= EAJ_ABYSS_CHASER))
+		.@pool += getbattleflag("transcendent_status_points");
+	.@tpool = 0;
+	if (.@st == 7)
+		.@tpool = $@srv_tp[min(275, .@lv)] + getbattleflag("trait_points_job_change");	// a 4th job
+	.@need = 0;
+	for (.@s = 0; .@s < 6; .@s++)
+		.@need += callsub(L_Cost, .@tgt[.@s]);
+	.@tneed = 0;
+	for (.@s = 6; .@s < 12; .@s++)
+		.@tneed += .@tgt[.@s];
+	if (.@need > .@pool) {
+		if (.@new$ != "")
+			return "err|That build needs " + .@need + " points. It has " + .@pool + ".";
+		for (.@s = 0; .@s < 6; .@s++)
+			.@tgt[.@s] = .@cur[.@s];	// your build no longer fits: keep what it has
+	}
+	if (.@tneed > .@tpool) {
+		if (.@new$ != "")
+			return "err|Those traits need " + .@tneed + " trait points. It has " + .@tpool + ".";
+		for (.@s = 6; .@s < 12; .@s++)
+			.@tgt[.@s] = .@cur[.@s];
+	}
+	.@chg = 0;
+	for (.@s = 0; .@s < 12; .@s++) {
+		if (.@cur[.@s] != .@tgt[.@s]) {
+			if (.@s < 6)
+				statusup2 .@sp[.@s], .@tgt[.@s] - .@cur[.@s], .@cid;
+			else
+				traitstatusup2 .@sp[.@s], .@tgt[.@s] - .@cur[.@s], .@cid;
+			.@chg = 1;
+		}
+	}
+	.@need = 0;
+	.@tneed = 0;
+	.@t$ = "";
+	for (.@s = 0; .@s < 12; .@s++) {
+		.@tgt[.@s] = readparam(.@sp[.@s], .@cid);	// a stat above its job's highest stops there
+		if (.@s < 6)
+			.@need += callsub(L_Cost, .@tgt[.@s]);
+		else
+			.@tneed += .@tgt[.@s];
+		.@t$ += (.@s ? "," : "") + .@tgt[.@s];
+	}
+	.@free = max(0, .@pool - .@need);
+	.@tfree = max(0, .@tpool - .@tneed);
+	if (.@pts != 0)
+		set StatusPoint, 0, .@cid;
+	if (.@tpts != 0)
+		set TraitPoint, 0, .@cid;
+	// 0.3.5: stats are no longer written to its row (no SQL): after a recall this puts them back within 2 s.
+	if (getd("srv_n" + .@i + "$") != "" && getd("srv_n" + .@i + "$") != .@nm$)
+		setd "srv_p" + .@i, 0;	// another companion took this index: not its path
+	setd "srv_n" + .@i + "$", .@nm$;
+	setd "srv_t" + .@i + "$", .@t$;
+	setd "srv_f" + .@i, .@free;
+	setd "srv_g" + .@i, .@tfree;
+	setd "srv_l" + .@i, .@lv;
+	return "ok|" + .@free + "," + .@tfree;
+
+// Set a Servant's look: getarg(0) char id, (1) hair style, (2) hair colour, (3) clothes colour. Kept and saved.
+L_SetLook:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	.@h = cap_value(getarg(1), getbattleflag("min_hair_style"), getbattleflag("max_hair_style"));
+	.@hc = cap_value(getarg(2), getbattleflag("min_hair_color"), getbattleflag("max_hair_color"));
+	.@cc = getarg(3);
+	if (.@cc < 0)
+		.@cc = getlook(LOOK_CLOTHES_COLOR, .@cid);	// not chosen: keep the one it has
+	.@cc = cap_value(.@cc, getbattleflag("min_cloth_color"), getbattleflag("max_cloth_color"));
+	setlook LOOK_HAIR, .@h, .@cid;
+	setlook LOOK_HAIR_COLOR, .@hc, .@cid;
+	setlook LOOK_CLOTHES_COLOR, .@cc, .@cid;
+	setd "srv_n" + .@i + "$", strcharinfo(0, .@cid);
+	setd "srv_k" + .@i + "$", .@h + "," + .@hc + "," + .@cc;
+	// 0.3.5: no longer written to its row (no SQL): L_Look puts it back after a recall.
+	return;
+
+// Put the look you set back on a Servant that came back with another one (a recall, a relog).
+L_Look:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	.@k$ = getd("srv_k" + .@i + "$");
+	if (.@k$ == "")
+		return;
+	if (getd("srv_n" + .@i + "$") != strcharinfo(0, .@cid)) {
+		setd "srv_k" + .@i + "$", "";	// another companion took this index
+		return;
+	}
+	explode(.@v$, .@k$, ",");
+	if (getlook(LOOK_HAIR, .@cid) != atoi(.@v$[0]))
+		setlook LOOK_HAIR, atoi(.@v$[0]), .@cid;
+	if (getlook(LOOK_HAIR_COLOR, .@cid) != atoi(.@v$[1]))
+		setlook LOOK_HAIR_COLOR, atoi(.@v$[1]), .@cid;
+	if (getlook(LOOK_CLOTHES_COLOR, .@cid) != atoi(.@v$[2]))
+		setlook LOOK_CLOTHES_COLOR, atoi(.@v$[2]), .@cid;
+	return;
+
+// 0.3.30 Persona: watch one Servant (every 0.25 s from L_Fast) for its own events. L_PWatch <cid>, <just appeared 0|1>
+// @srv_ps_<cid> last look (s), @srv_pb_<cid>_<n> time left of buff .psc[n] (ms, -1 no timer, 0 none), @srv_plv_<cid> base level, @srv_plo_<cid> low HP said,
+// @srv_pi_<cid> next idle line (s), @srv_tt_<cid>_<event> its next line of that event (s), @srv_sb_<cid> its own buff cast (ms).
+L_PWatch:
+	.@cid = getarg(0);
+	.@new = getarg(1);
+	if (getd("srv_pe" + (.@cid - .base)) < 1)
+		return;
+	.@now = gettimetick(2);
+	.@last = getd("@srv_ps_" + .@cid);
+	setd "@srv_ps_" + .@cid, .@now;
+	.@hp = readparam(Hp, .@cid);
+	.@mhp = max(1, readparam(MaxHp, .@cid));
+	// buffs put on it since the last look: new ones, and ones cast again while it still had them (Sensei 21:25:
+	// re-buffing an Arch Bishop's buffs said nothing: the 0.3.30 first build only saw buffs it didn't have). The
+	// time left of each (getstatus type 5, ms; -1 = no timer) only goes down between looks, so more = cast again.
+	.@got = 0;
+	.@nb = getarraysize(.psc);
+	for (.@q = 0; .@q < .@nb; .@q++) {
+		.@t = 0;
+		if (getstatus(.psc[.@q], 0, .@cid)) {
+			.@t = getstatus(.psc[.@q], 5, .@cid);
+			if (.@t == 0)
+				.@t = 1;
+		}
+		.@o = getd("@srv_pb_" + .@cid + "_" + .@q);
+		if (.@t != 0 && (.@o == 0 || (.@t > 0 && .@o > 0 && .@t > .@o + 500)))
+			.@got = 1;
+		setd "@srv_pb_" + .@cid + "_" + .@q, .@t;
+	}
+	.@bl = readparam(BaseLevel, .@cid);
+	.@ol = getd("@srv_plv_" + .@cid);
+	setd "@srv_plv_" + .@cid, .@bl;
+	if (.@new) {
+		// 1: it appears (a summon, a login), not a warp: it was not seen for 60 s
+		if (.@now - .@last > 60)
+			callsub L_Talk, .@cid, 1, 1, 0;
+		setd "@srv_pi_" + .@cid, .@now + rand(60, 150);
+		return;
+	}
+	if (.@hp <= 0)
+		return;
+	// 7: HP under 25 %, said again only after it has been over 50 %
+	if (.@hp * 4 < .@mhp) {
+		if (!getd("@srv_plo_" + .@cid)) {
+			setd "@srv_plo_" + .@cid, 1;
+			callsub L_Talk, .@cid, 7, 1, 0;
+			return;
+		}
+	} else if (.@hp * 2 > .@mhp)
+		setd "@srv_plo_" + .@cid, 0;
+	// 6: its base level went up
+	if (.@ol > 0 && .@bl > .@ol) {
+		callsub L_Talk, .@cid, 6, 1, .@bl;
+		return;
+	}
+	// 3: a buff it didn't have, not one it cast itself just now
+	if (.@got && getd("@srv_sb_" + .@cid) - gettimetick(0) <= 0) {
+		callsub L_Talk, .@cid, 3, 0, 0;
+		return;
+	}
+	// 2: idle, every 60-150 s, only with no monster within 9 cells of it (else 10 s later)
+	if (getd("@srv_pi_" + .@cid) <= 0)
+		setd "@srv_pi_" + .@cid, .@now + rand(60, 150);
+	if (getd("@srv_pi_" + .@cid) <= .@now) {
+		if (getmapxy(.@m$, .@x, .@y, BL_PC, .@cid) == 0 && getareaunits(BL_MOB, .@m$, .@x - 9, .@y - 9, .@x + 9, .@y + 9) > 0) {
+			setd "@srv_pi_" + .@cid, .@now + 10;
+			return;
+		}
+		setd "@srv_pi_" + .@cid, .@now + rand(60, 150);
+		callsub L_Talk, .@cid, 2, 0, 0;
+	}
+	return;
+
+// 0.3.30 Persona: a line of one Servant for an event. L_Talk <cid>, <event 1-7>, <unused>, <level>
+// -> 1 when it said something. Attached to you (your settings, your gender).
+L_Talk:
+	.@cid = getarg(0);
+	.@ev = getarg(1);
+	.@pe = getd("srv_pe" + (.@cid - .base));
+	if (.@pe < 1 || .@pe > 4 || .@ev < 1 || .@ev > 7)
+		return 0;
+	.@fq = srv_pfq;	// 0 Normal, 1 Off, 2 Low, 3 High
+	if (.@fq == 1 || readparam(Hp, .@cid) <= 0)
+		return 0;
+	.@now = gettimetick(2);
+	// each event has its own wait: 15-30 s after a line of that event (Sensei 21:25; no wait across events)
+	if (getd("@srv_tt_" + .@cid + "_" + .@ev) > .@now)
+		return 0;
+	setarray .@ch[1], 100, 100, 60, 100, 100, 100, 100;	// buff 60 % (Sensei 21:12: 30 % felt like nothing)
+	.@c = .@ch[.@ev];
+	if (.@fq == 2)
+		.@c = .@c / 2;
+	else if (.@fq == 3)
+		.@c = min(100, .@c * 3 / 2);
+	if (.@pe == 4)
+		.@c = .@c / 3;	// Cool says a third as much
+	if (rand(100) >= .@c)
+		return 0;
+	.@lg = 0;
+	if (srv_plang)
+		.@lg = 1;
+	.@g = 0;
+	if (readparam(Sex, .@cid))
+		.@g = 1;
+	.@arr$ = "$@srv_pl_" + .@pe + "_" + .@ev + "_" + .@lg + "_" + .@g + "$";
+	.@n = getarraysize(getd(.@arr$));
+	if (.@n < 1)
+		return 0;
+	// not the same line twice in a row
+	.@r = rand(.@n);
+	.@lx = getd("@srv_lx_" + .@cid + "_" + .@ev) - 1;
+	if (.@n > 1 && .@r == .@lx)
+		.@r = (.@r + 1 + rand(.@n - 1)) % .@n;
+	setd "@srv_lx_" + .@cid + "_" + .@ev, .@r + 1;
+	.@t$ = getd(.@arr$ + "[" + .@r + "]");
+	// {P}: what it calls you; {B}: Tsundere's "idiot"; {lv}: the level
+	.@me = readparam(Sex);
+	if (.@pe == 3) {
+		if (.@lg)
+			.@p$ = "นายท่าน";
+		else if (rand(2))
+			.@p$ = "Master";
+		else if (.@me)
+			.@p$ = "My lord";
+		else
+			.@p$ = "My lady";
+	} else if (.@pe == 2) {
+		if (!.@lg && .@me)
+			.@p$ = "Onii-chan";
+		else if (!.@lg)
+			.@p$ = "Onee-chan";
+		else if (.@me && rand(2))
+			.@p$ = "พี่ชาย";
+		else if (.@me)
+			.@p$ = "โอนี่จัง";
+		else if (rand(2))
+			.@p$ = "พี่สาว";
+		else
+			.@p$ = "โอเนจัง";
+	} else if (.@lg)
+		.@p$ = "เธอ";
+	else
+		.@p$ = "you";
+	if (!.@lg)
+		.@b$ = "idiot";
+	else if (.@me)
+		.@b$ = "ตาบ้า";
+	else
+		.@b$ = "ยัยบ้า";
+	.@t$ = replacestr(.@t$, "{P}", .@p$);
+	.@t$ = replacestr(.@t$, "{B}", .@b$);
+	.@t$ = replacestr(.@t$, "{lv}", "" + getarg(3));
+	unittalk .@cid, strcharinfo(0, .@cid) + " : " + .@t$;
+	setd "@srv_tt_" + .@cid + "_" + .@ev, .@now + rand(15, 30);
+	return 1;
+
+// 0.3.12: long character variables. The server refuses (and keeps the old value of) any character variable of 255
+// characters or more (script_check_RegistryVariableLength), so a long value is kept in parts of 250:
+// <name><i>$, <name>x<i>$, <name>x2_<i>$, <name>x3_<i>$ (1000 characters). Used for the skill build srv_sk (a
+// Super Novice line build is ~800: before 0.3.12 it was never saved) and the Use lists srv_u (0.3.11).
+// L_VGet "<name>", i  /  L_VSet "<name>", i, value$
+L_VGet:
+	.@v$ = getd(getarg(0) + getarg(1) + "$");
+	for (.@k = 1; .@k < 4; .@k++)
+		.@v$ += getd(getarg(0) + "x" + (.@k > 1 ? .@k + "_" : "") + getarg(1) + "$");
+	return .@v$;
+L_VSet:
+	.@v$ = getarg(2);
+	.@n = getstrlen(.@v$);
+	for (.@k = 0; .@k < 4; .@k++) {
+		.@nm$ = getarg(0) + "x" + (.@k > 1 ? .@k + "_" : "") + getarg(1) + "$";
+		if (.@k == 0)
+			.@nm$ = getarg(0) + getarg(1) + "$";
+		if (.@k * 250 < .@n)
+			setd .@nm$, substr(.@v$, .@k * 250, min(.@n, .@k * 250 + 250) - 1);
+		else
+			setd .@nm$, "";
+	}
+	return;
+L_UGet:
+	return callsub(L_VGet, "srv_u", getarg(0));
+L_USet:
+	callsub L_VSet, "srv_u", getarg(0), getarg(1);
+	return;
+
+// Answer a window request, in parts of 180 characters.
+L_Reply:
+	.@rq = getarg(0);
+	.@t$ = getarg(1);
+	.@len = getstrlen(.@t$);
+	.@parts = max(1, (.@len + 179) / 180);
+	for (.@p = 0; .@p < .@parts; .@p++) {
+		.@e = min(.@len - 1, .@p * 180 + 179);
+		if (.@len == 0)
+			dispbottom "@@reply " + .@rq + " 1/1 ";
+		else
+			dispbottom "@@reply " + .@rq + " " + (.@p + 1) + "/" + .@parts + " " + substr(.@t$, .@p * 180, .@e);
+	}
+	return;
+}

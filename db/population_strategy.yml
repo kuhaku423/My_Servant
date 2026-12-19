@@ -1,0 +1,99 @@
+# Servant: companions stand about you like people, not glued to one spot.
+#
+# The engine walks an idle companion to a fixed cell 2 cells from you, again and again.
+# npc/servant.txt walks each one (now and then, while you stand still and no monster is
+# within 14 cells) to a random free cell 1 to 3 cells from you, giving it the harmless
+# Entry_Queue_Apply_Delay status (a battleground queue timer that does nothing by itself)
+# for the length of that walk. This Hold then keeps it where it ended up.
+# The Hold lets go as soon as a monster is in sight, someone in the party is hurt (so a
+# healer heals), you are more than 4 cells away (it follows as usual), or during that walk.
+#
+# 0.3.7 Modes. Each Servant's mode (its window) puts a status on it that does nothing by
+# itself (npc/servant.txt L_Mode); the rules below only apply to a Servant that has it:
+#   Passive  GUARDIAN_RECALL         only your target or what is hitting the party
+#   Roam     ALL_NIFLHEIM_RECALL     the engine's own roaming (no idle Hold near you); its own
+#                                    monsters only (0.3.8): the nearest within 9 cells of itself,
+#                                    and it walks off from one further away (the engine also hands
+#                                    a roamer monsters near you, so it trailed you)
+#   Support  ECLAGE_RECALL           never hits; runs from a monster on it; stays by you
+#   Nothing  RETURN_TO_ELDICASTES    never hits; stays by you
+#   Aggressive has none: the engine's own behaviour (party stance Free hunts near you).
+# "Stays by you": while it has a target it walks back to you (more than 2 cells away) and
+# otherwise stands (Hold ends its turn: no chase, no plain attack). Servant casts its Use
+# lists itself, so its buffs and heals go on.
+Header:
+  Type: POPULATION_STRATEGY_DB
+  Version: 1
+
+Body:
+  - Mob: All
+    Jobs:
+      - Job: All
+        Rules:
+          - Name: servant_idle_hold
+            Priority: 12
+            Count: { Enemy: any, Range: 14, Below: 1 }
+            Absent: { Ally: lowest_hp }
+            When: [not_self_entry_queue_apply_delay, master_distance_le4, not_self_all_niflheim_recall]
+            Hold: true
+
+          # Roam (0.3.8): hunt round itself, not round you
+          - Name: servant_roam_own
+            Priority: 46
+            When: self_all_niflheim_recall
+            Target: { Enemy: nearest, Range: 9 }
+            SetTarget: true
+          - Name: servant_roam_away
+            Priority: 45
+            When: [self_all_niflheim_recall, enemy_distance_gt9, not_self_targeted]
+            Absent: { Enemy: nearest, Range: 9 }
+            KeepDistance: 15
+
+          # Support: out of a monster's reach, round you
+          - Name: servant_support_kite
+            Priority: 40
+            When: [self_eclage_recall, self_targeted]
+            Kite: { Away: 4, Within: 7, Gap: 2 }
+          - Name: servant_support_back
+            Priority: 39
+            When: [self_eclage_recall, enemy_hp_pct_gt0]
+            Retreat: owner
+          - Name: servant_support_hold
+            Priority: 38
+            When: [self_eclage_recall, enemy_hp_pct_gt0]
+            Hold: true
+
+          # Nothing: follows you, never fights
+          - Name: servant_nothing_back
+            Priority: 37
+            When: [self_return_to_eldicastes, enemy_hp_pct_gt0]
+            Retreat: owner
+          - Name: servant_nothing_hold
+            Priority: 36
+            When: [self_return_to_eldicastes, enemy_hp_pct_gt0]
+            Hold: true
+
+          # Passive: your target, else what is hitting the party, else back to you
+          - Name: servant_passive_assist
+            Priority: 35
+            When: self_guardian_recall
+            Target: { Enemy: target_of, Who: owner }
+            SetTarget: true
+          - Name: servant_passive_defend
+            Priority: 34
+            When: self_guardian_recall
+            Absent: { Enemy: target_of, Who: owner }
+            Target: { Enemy: attacking, Who: party }
+            SetTarget: true
+          - Name: servant_passive_back
+            Priority: 33
+            When: [self_guardian_recall, enemy_hp_pct_gt0]
+            Absent: { Enemy: target_of, Who: owner }
+            Count: { Enemy: attacking, Who: party, Range: 14, Below: 1 }
+            Retreat: owner
+          - Name: servant_passive_hold
+            Priority: 32
+            When: [self_guardian_recall, enemy_hp_pct_gt0]
+            Absent: { Enemy: target_of, Who: owner }
+            Count: { Enemy: attacking, Who: party, Range: 14, Below: 1 }
+            Hold: true
