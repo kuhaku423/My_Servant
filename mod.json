@@ -1,8 +1,8 @@
 {
   "name": "my_servant",
-  "version": "0.3.38",
+  "version": "0.3.41",
   "author": "Sensei",
-  "description": "My Servant: companions you build yourself, like your own characters. Make one in its window (+ New): path to a 4th job, starting job, name, gender, hair. Spend its stat and trait points, choose its skills tier by tier (quest skills free) and which skills it casts in your order (Attack, Self Buff, Party Buff). Give it gear, costumes, shadow gear, potions and ammo. Each Servant has its own mode: Roam, Aggressive, Passive, Support or Nothing, and can be set to Skills only (no plain attacks). Each has a Persona (Tsundere, Mesugaki, Loyal Maid or Cool) and says its own lines in English or Thai. Kill EXP is shared evenly with your Servants whatever their level. With Skill Essence items in your game: learn and level up skills from outside its job with Skill Essence (3 per level). Reset Stats / Reset Skill (200,000z), Rebirth, Rest and Depart in the window. HP/SP/AP bars under each Servant.",
+  "description": "My Servant: companions you build yourself, like your own characters. Make one in its window (+ New): path to a 4th job, starting job, name, gender, hair. Spend its stat and trait points, choose its skills tier by tier (quest skills free) and which skills it casts in your order (Attack, Self Buff, Party Buff). Give it gear, costumes, shadow gear, potions and ammo. Each Servant has its own mode: Roam, Aggressive, Passive, Support or Nothing, and can be set to Skills only (no plain attacks) and Best damage (picks the Attack skill whose element hits hardest). Each has a Persona (Tsundere, Mesugaki, Loyal Maid or Cool) and says its own lines in English or Thai. Kill EXP is shared evenly with your Servants whatever their level. With Skill Essence items in your game: learn and level up skills from outside its job with Skill Essence (3 per level). Reset Stats / Reset Skill (200,000z), Rebirth, Rest and Depart in the window. HP/SP/AP bars under each Servant.",
   "requires": {
     "app": ">=1.7.4",
     "era": "any"

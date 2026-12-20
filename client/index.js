@@ -218,6 +218,7 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 * { scrollbar-width: none; } *::-webkit-scrollbar { width: 0; height: 0; display: none; }
 .up { overflow-x: hidden; }
 .skgrid { scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; }   /* 0.3.18 (Sensei): a thin bar on the skill tree only */
+.uc > .ul { scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; scrollbar-gutter: stable; }   /* 0.3.40 (Sensei): the in-use list scrolls past row 8 (up to 20), thin bar like the skill tree */
 .tabs .btn { height: 26px; padding: 0 10px; font-size: 12px; flex: none; }
 .btn.bad, .btn.bad:disabled { color: #fff; }
 .mode .ml { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); } .mode .ml b { color: #4b5aa6; } .mode .bad { color: var(--bad); }
@@ -260,7 +261,7 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .uc { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 8px; background: #faf8ff; border: 1px solid #eee9fa; padding: 3px; }
 .uh { height: 18px; flex: none; font-weight: 800; color: #4b5aa6; font-size: 11px; display: flex; justify-content: space-between; align-items: center; padding: 0 2px; }
 .uh .cnt { font-weight: 700; color: var(--soft); font-size: 10px; }
-.ul { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; }
+.ul { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; }
 .ur { height: 26px; flex: none; display: flex; align-items: center; gap: 3px; border-radius: 6px; background: #fff; border: 1px solid #ebe6f8; padding: 0 3px; font-size: 11px; user-select: none; }
 .ur.off { opacity: .45; }
 .ur img { width: 22px; height: 22px; image-rendering: pixelated; flex: none; }
@@ -370,7 +371,7 @@ export default function init(parameters, api) {
                 const n = f.map(Number);
                 return { cid: n[0], name: f[1], job: n[2], blv: n[3], jlv: n[4], bexp: n[5], jexp: n[6], sex: n[7], hair: n[8], hc: n[9], cc: n[10], free: n[11], st: n.slice(12, 18), max: n.slice(18, 24),
                     tr: n.length >= 37 ? n.slice(24, 30) : [0, 0, 0, 0, 0, 0], tmax: n.length >= 37 ? n.slice(30, 36) : [0, 0, 0, 0, 0, 0], tfree: n.length >= 37 ? n[36] : 0, path: n[37] || 0, mode: n[38] || 0, vit: n.length >= 45 ? n.slice(39, 45) : null, persona: n[45] || 0,
-                    hl: n[46] || 70, dh: n[47] || 40, ds: n[48] || 20, so: n[49] || 0 };   // 0.3.37 so: Skills only   // 0.3.35 marks: heal %, potion HP % / SP %
+                    hl: n[46] || 70, dh: n[47] || 40, ds: n[48] || 20, so: n[49] || 0, bd: n.length >= 51 ? n[50] : 1 };   // 0.3.39 bd: Best damage   // 0.3.37 so: Skills only   // 0.3.35 marks: heal %, potion HP % / SP %
             }).filter(s => Number.isFinite(s.cid));
             for (const x of list) { const js = jobSeen.get(x.cid); if (!js) jobSeen.set(x.cid, { job: x.job, at: 0, re: true }); else if (js.job !== x.job) jobSeen.set(x.cid, { job: x.job, at: Date.now(), re: false }); }   // 0.3.25
             if (tab !== 'new' && !list.some(s => s.cid === tab) && !home.some(h => h.cid === tab)) tab = list[0]?.cid ?? 'new';
@@ -908,9 +909,9 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         const pool = [...has.keys()].filter(id => id !== 50 && id !== 210 && id !== 211 && kindOk(id) && !picked.some(([x]) => x === id)).sort((x, y) => x - y)
             .map(id => `<button class="ui" data-act="useadd" data-v="${id}" data-skinfo="${id}" title="${esc(skName(id))} Lv ${has.get(id)}"${picked.length < USE_MAX[k] && !busy ? '' : ' disabled'}><img data-sk="${id}" alt=""><span class="am">${has.get(id)}</span></button>`).join('');
         return `<div class="usegrid"><div class="uts">${tabs}</div>
-            <div class="uc"><div class="uh">${title}<span class="cnt">${picked.length}/${USE_MAX[k]}</span></div><div class="ul">${rows}</div></div>
+            <div class="uc"><div class="uh">${title}<span class="cnt">${picked.length}/${USE_MAX[k]}</span></div><div class="ul" data-scroll="ul:${s.cid}:${k}">${rows}</div></div>
             <div class="uc"><div class="uh">Skills</div><div class="up" data-scroll="up:${s.cid}:${k}">${pool}</div></div>
-            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') : `<button class="ck${s.so ? ' on' : ''}" data-act="useso"${busy ? ' disabled' : ''} title="No plain attacks: it only casts its Attack skills, and walks up to a monster to reach it. Out of SP it just stands. Needs at least one Attack skill; not in Support / Nothing">${s.so ? '☑' : '☐'} Skills only</button>`}<span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
+            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') : `<button class="ck${s.so ? ' on' : ''}" data-act="useso"${busy ? ' disabled' : ''} title="No plain attacks: it only casts its Attack skills, and walks up to a monster to reach it. Out of SP it just stands. Needs at least one Attack skill; not in Support / Nothing">${s.so ? '☑' : '☐'} Skills only</button><button class="ck${s.bd ? ' on' : ''}" data-act="usebd"${busy ? ' disabled' : ''} title="Of its Attack skills ready now, it casts the one whose element hits the monster hardest (more monsters in a splash count more). A tie goes to the one higher in the list. It never casts one the monster is immune to. Off: the list order only">${s.bd ? '☑' : '☐'} Best damage</button>`}<span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
     }
     // Skill Etc (0.3.4): skills it knows from outside its job's tree
     function etcHtml(s) {
@@ -1264,6 +1265,15 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             try {
                 const r = await ask(`so ${s.cid} ${s.so ? 0 : 1}`);
                 if (r.ok) { s.so = +r.rest || 0; say(s.so ? 'Skills only: no plain attacks.' : 'Skills only off.', 'ok'); } else say(r.rest, 'err');
+            } catch { say('The server did not answer.', 'err'); }
+            busy = false; render(); return;
+        }
+        // 0.3.39 Best damage (Use > Attack), saved at once
+        if (act === 'usebd' && s && !busy) {
+            busy = true; render();
+            try {
+                const r = await ask(`bd ${s.cid} ${s.bd ? 0 : 1}`);
+                if (r.ok) { s.bd = +r.rest || 0; say(s.bd ? 'Best damage: picks its Attack skill by element.' : 'Best damage off: list order.', 'ok'); } else say(r.rest, 'err');
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
         }

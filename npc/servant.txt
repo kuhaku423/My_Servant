@@ -112,12 +112,19 @@
 //=        create ... <path> <persona> <name...>; persona <cid> <1-4>; talk <lang 0|1> <freq 0-3>.
 //=        list: header + ",<lang>,<freq>" (index 8, 9), entry + ",<persona>" (index 45), home + ",<persona>" (index 10).
 //= 0.3.37: Skills only (Sensei), per Servant (srv_so<i>, op so <cid> <0|1>, list entry index 49): no plain attacks.
+//= 0.3.39: Best damage (Sensei), per Servant, on unless turned off (srv_bo<i> = 1 off, op bd <cid> <0|1>, list entry
+//=        index 50 = on): L_Cast scores each ready Attack skill by element (attr_fix %, $@srv_af in servant_cast.txt)
+//=        on the monsters it would hit, casts the highest; a tie goes to the one higher in the Atk list. A skill
+//=        that does 0 % or less to its target (immune / heals it) is never cast.
 //=        L_Mode puts SC_ALL_PRONTERA_RECALL on it (db/population_strategy.yml: strategy skills_only, Attack: false)
 //=        and ends a running attack (unitstopattack); L_Cast walks it toward the nearest monster it may hit when
 //=        that one is out of reach of its first Attack skill it has the SP for. No SP for any: it stands.
 //=        Only with at least one skill in its Attack list, and not in Support / Nothing.
 //= 0.3.38: Gear guard (Sensei): a piece you gave a Servant that is lost (seen when it appears or after it died) is
 //=        made again and put back on, or comes to your bag. Ledger srv_gl<i>$[] on your character; see L_GSync.
+//= 0.3.41: Master tags for other mods: $srv_ma[<index>] owner account id, $srv_mc[<index>] owner char id
+//=        (index = Servant char id - 95000000). Server-wide, so they are there when a recall equips gear before
+//=        the Servant is back in your party. Set at server start (every row), every 2 s (L_MTag), 0 at depart.
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -125,6 +132,16 @@
 
 OnInit:
 	.base = 95000000;	// POPULATION_ENGINE_CHAR_ID_BASE
+	// 0.3.41: master tags for every companion row now, before any recall equips gear (L_MTag)
+	.@n = query_sql("SELECT `shell_index`, `owner_account_id`, `owner_char_id` FROM `cp_companion_persistence`", .@si, .@oa, .@oc);
+	for (.@k = 0; .@k < .@n; .@k++) {
+		if (.@si[.@k] < 1)
+			continue;
+		if ($srv_ma[.@si[.@k]] != .@oa[.@k])
+			$srv_ma[.@si[.@k]] = .@oa[.@k];
+		if (.@oc[.@k] > 0 && $srv_mc[.@si[.@k]] != .@oc[.@k])
+			$srv_mc[.@si[.@k]] = .@oc[.@k];
+	}
 	bindatcmd "servant", strnpcinfo(3) + "::OnCmd", 0, 99;
 	// 0.3.30 Persona: buffs someone else can put on a Servant (event 3)
 	setarray .psc[0], SC_BLESSING, SC_INCREASEAGI, SC_KYRIE, SC_MAGNIFICAT, SC_GLORIA, SC_ANGELUS, SC_ASSUMPTIO,
@@ -231,6 +248,7 @@ OnTimer2000:
 		callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
 		callsub L_UseQ, @srv_c[.@k];
 		callsub L_GSync, @srv_c[.@k], @srv_a[.@k];	// 0.3.38 gear guard
+		callsub L_MTag, @srv_c[.@k];	// 0.3.41 master tag
 	}
 	if (getarraysize(srv_gow$))
 		callsub L_GOwed;
@@ -422,6 +440,7 @@ OnCmd:
 			.@e$ += "," + getd("srv_pe" + .@i);	// 0.3.30 Persona (index 45)
 			.@e$ += "," + getd("srv_hl" + .@i) + "," + getd("srv_dh" + .@i) + "," + getd("srv_ds" + .@i);	// 0.3.35 marks (46-48, 0 = default)
 			.@e$ += "," + getd("srv_so" + .@i);	// 0.3.37 Skills only (49)
+			.@e$ += "," + (!getd("srv_bo" + .@i));	// 0.3.39 Best damage on (50)
 			.@out$ += (.@k ? ";" : "") + .@e$;
 		}
 		// Servants at home (put away, or not out): the companions Servant has looked after that are not out now.
@@ -516,6 +535,8 @@ OnCmd:
 		}
 L_DepartClear:
 		callsub L_GDepart, .@i;	// 0.3.38: its lost pieces are owed to you
+		$srv_ma[.@i] = 0;	// 0.3.41: no master tag any more
+		$srv_mc[.@i] = 0;
 		setd "srv_n" + .@i + "$", "";
 		setd "srv_t" + .@i + "$", "";
 		setd "srv_f" + .@i, 0;
@@ -537,6 +558,7 @@ L_DepartClear:
 		setd "srv_dh" + .@i, 0;
 		setd "srv_ds" + .@i, 0;
 		setd "srv_so" + .@i, 0;	// 0.3.37
+		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
 		callsub L_Reply, .@req, "ok|";
 		end;
 	}
@@ -759,6 +781,7 @@ L_DepartClear:
 		setd "srv_dh" + .@i, 0;
 		setd "srv_ds" + .@i, 0;
 		setd "srv_so" + .@i, 0;	// 0.3.37
+		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
 		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
 		if (getlook(LOOK_HAIR, .@cid) < 0) {
 			callsub L_Reply, .@req, "err|It was made, but it is not out. Summon it in the Companions window, then set its look here.";
@@ -1215,6 +1238,21 @@ L_DepartClear:
 		setd "srv_so" + .@i, .@v;
 		if (inarray(@srv_c, .@cid) >= 0)
 			callsub L_Mode, .@cid, .@cid;	// a shell's account id is its char id
+		callsub L_Reply, .@req, "ok|" + .@v;
+		end;
+	}
+
+	// ---- Best damage (0.3.39) --------------------------------------------------------------------------------
+	// bd <cid> <0|1>  -> ok|<0|1>   1 = its Attack skill by element, 0 = the Atk list order only
+	if (.@op$ == "bd") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		.@v = (atoi(.@atcmd_parameters$[3]) != 0);
+		setd "srv_bo" + .@i, !.@v;
 		callsub L_Reply, .@req, "ok|" + .@v;
 		end;
 	}
@@ -2314,6 +2352,8 @@ L_Cast:
 		.@ey[.@ne] = .@d[UMOB_Y];
 		.@et[.@ne] = .@d[UMOB_TARGETID];
 		.@ed[.@ne] = distance(.@sx, .@sy, .@d[UMOB_X], .@d[UMOB_Y]);
+		.@ee[.@ne] = .@d[UMOB_ELETYPE];	// 0.3.39 its element and element level now
+		.@el[.@ne] = .@d[UMOB_ELELEVEL];
 		.@ne++;
 	}
 	if (@srv_dbg && getd("@srv_dt_" + .@cid) - .@now <= 0) {	// 0.3.10 @sdebug: once a second
@@ -2322,6 +2362,21 @@ L_Cast:
 		for (.@t = 0; .@t < .@ne; .@t++)
 			.@nr = min(.@nr, .@ed[.@t]);
 		dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": mode " + .@md + ", SP " + .@sp + ", monsters " + .@ne + " (nearest " + .@nr + "), atk list '" + getd("@srv_q0_" + .@cid + "$") + "', last was buff " + getd("@srv_lb_" + .@cid);
+	}
+	// 0.3.39 Best damage: the Attack skills that could go now are scored (element) and the highest is cast after the
+	// Atk list was gone through; .@ks = best score so far (0 = none). Weapon-element skills: its endow, else Neutral.
+	.@bd = !getd("srv_bo" + (.@cid - .base));
+	.@ks = 0;
+	.@we = 0;
+	if (.@bd) {
+		setarray .@wsc[0], SC_FIREWEAPON, SC_WATERWEAPON, SC_WINDWEAPON, SC_EARTHWEAPON, SC_ASPERSIO, SC_SHADOWWEAPON, SC_GHOSTWEAPON, SC_ENCPOISON;
+		setarray .@wel[0], 3, 1, 4, 2, 6, 7, 8, 5;	// Fire, Water, Wind, Earth, Holy, Dark, Ghost, Poison
+		for (.@k = 0; .@k < 8; .@k++) {
+			if (getstatus(.@wsc[.@k], 0, .@cid)) {
+				.@we = .@wel[.@k];
+				break;
+			}
+		}
 	}
 	// party buffs, self buffs, attacks; 0.3.9: attacks first when the last cast was a buff
 	if (getd("@srv_lb_" + .@cid))
@@ -2450,6 +2505,58 @@ L_Cast:
 					dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": attack " + .@sid + " - no monster within " + .@reach;
 				continue;
 			}
+			if (.@bd) {
+				// its element at this level (-1 its weapon's, -2 random = 100 %)
+				.@ae = -2;
+				if (getarraysize(.@w$) > 8) {
+					deletearray .@evl$;
+					explode(.@evl$, .@w$[8], ":");
+					.@x = min(.@lv, getarraysize(.@evl$)) - 1;
+					.@x = max(0, .@x);
+					.@ae = atoi(.@evl$[.@x]);
+				}
+				if (.@ae == -1)
+					.@ae = .@we;
+				// score = its % on each monster it hits: the target, and with a splash area the others in it (around
+				// itself for a Self skill, around the target otherwise). 0 % or less on the target: never cast.
+				.@scr = 0;
+				for (.@t = 0; .@t < .@ne; .@t++) {
+					if (.@t != .@best) {
+						if (.@area <= 0)
+							continue;
+						if (.@shape == 2) {
+							if (.@ed[.@t] > .@area)
+								continue;
+						} else if (distance(.@ex[.@best], .@ey[.@best], .@ex[.@t], .@ey[.@t]) > .@area)
+							continue;
+					}
+					.@p = 100;
+					if (.@ae >= 0 && .@ae <= 9) {
+						.@dl = max(1, min(4, .@el[.@t]));
+						.@de = .@ee[.@t];
+						if (.@de < 0 || .@de > 9)
+							.@de = 0;
+						.@p = $@srv_af[(.@dl - 1) * 100 + .@ae * 10 + .@de];
+					}
+					if (.@t == .@best && .@p <= 0) {
+						.@scr = 0;
+						break;
+					}
+					if (.@p > 0)
+						.@scr += .@p;
+				}
+				if (@srv_dbg)
+					dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": attack " + .@sid + " Lv " + .@lv + " element " + .@ae + " on " + .@ei[.@best] + " score " + .@scr;
+				if (.@scr > .@ks) {	// higher only: a tie keeps the one earlier in the list
+					.@ks = .@scr;
+					.@ksid = .@sid;
+					.@klv = .@lv;
+					.@kshape = .@shape;
+					.@kwait = .@wait;
+					.@kt = .@best;
+				}
+				continue;
+			}
 			if (@srv_dbg)
 				dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": attack " + .@sid + " Lv " + .@lv + " on " + .@ei[.@best] + " at " + .@ed[.@best] + " (reach " + .@reach + ")";
 			setd "@srv_w_" + .@cid + "_" + .@sid, .@now + .@wait;
@@ -2461,6 +2568,19 @@ L_Cast:
 				unitskillusepos .@aid, .@sid, .@lv, .@ex[.@best], .@ey[.@best];
 			else
 				unitskilluseid .@aid, .@sid, .@lv, .@ei[.@best];
+			return;
+		}
+		if (.@c == 0 && .@ks > 0) {	// 0.3.39 Best damage: the highest score
+			if (@srv_dbg)
+				dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": best " + .@ksid + " Lv " + .@klv + " (score " + .@ks + ")";
+			setd "@srv_w_" + .@cid + "_" + .@ksid, .@now + .@kwait;
+			unitstopwalk .@aid, USW_FIXPOS|USW_FORCE_STOP;
+			if (.@kshape == 2)
+				unitskilluseid .@aid, .@ksid, .@klv, .@aid;
+			else if (.@kshape == 1)
+				unitskillusepos .@aid, .@ksid, .@klv, .@ex[.@kt], .@ey[.@kt];
+			else
+				unitskilluseid .@aid, .@ksid, .@klv, .@ei[.@kt];
 			return;
 		}
 	}
@@ -3814,5 +3934,16 @@ L_GOwed:
 			dispbottom "Servant: " + getitemname(.@id) + " (lost by a Servant that departed) is back in your bag.";
 		}
 	}
+	return;
+
+// 0.3.41 L_MTag <char id>: you are its master (written only when it changes)
+L_MTag:
+	.@i = getarg(0) - .base;
+	if (.@i < 1)
+		return;
+	if ($srv_ma[.@i] != getcharid(3))
+		$srv_ma[.@i] = getcharid(3);
+	if ($srv_mc[.@i] != getcharid(0))
+		$srv_mc[.@i] = getcharid(0);
 	return;
 }
