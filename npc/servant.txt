@@ -111,6 +111,13 @@
 //=        Servant (Sensei 21:25: no wait across events); Cool's chances / 3; Low / 2; High x 1.5.
 //=        create ... <path> <persona> <name...>; persona <cid> <1-4>; talk <lang 0|1> <freq 0-3>.
 //=        list: header + ",<lang>,<freq>" (index 8, 9), entry + ",<persona>" (index 45), home + ",<persona>" (index 10).
+//= 0.3.37: Skills only (Sensei), per Servant (srv_so<i>, op so <cid> <0|1>, list entry index 49): no plain attacks.
+//=        L_Mode puts SC_ALL_PRONTERA_RECALL on it (db/population_strategy.yml: strategy skills_only, Attack: false)
+//=        and ends a running attack (unitstopattack); L_Cast walks it toward the nearest monster it may hit when
+//=        that one is out of reach of its first Attack skill it has the SP for. No SP for any: it stands.
+//=        Only with at least one skill in its Attack list, and not in Support / Nothing.
+//= 0.3.38: Gear guard (Sensei): a piece you gave a Servant that is lost (seen when it appears or after it died) is
+//=        made again and put back on, or comes to your bag. Ledger srv_gl<i>$[] on your character; see L_GSync.
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -223,7 +230,10 @@ OnTimer2000:
 		callsub L_Exp, @srv_c[.@k];
 		callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
 		callsub L_UseQ, @srv_c[.@k];
+		callsub L_GSync, @srv_c[.@k], @srv_a[.@k];	// 0.3.38 gear guard
 	}
+	if (getarraysize(srv_gow$))
+		callsub L_GOwed;
 	callsub L_Stroll;
 	// Servant shares the EXP itself (OnNPCKillEvent), so the party's own share must be Each Take, or it is split twice.
 	if (@srv_cnt && @srv_real == 1 && @srv_et != getcharid(1) && getpartyleader(getcharid(1), 2) == getcharid(0)) {
@@ -411,6 +421,7 @@ OnCmd:
 				+ "," + readparam(Ap, .@cid) + "," + readparam(MaxAp, .@cid);
 			.@e$ += "," + getd("srv_pe" + .@i);	// 0.3.30 Persona (index 45)
 			.@e$ += "," + getd("srv_hl" + .@i) + "," + getd("srv_dh" + .@i) + "," + getd("srv_ds" + .@i);	// 0.3.35 marks (46-48, 0 = default)
+			.@e$ += "," + getd("srv_so" + .@i);	// 0.3.37 Skills only (49)
 			.@out$ += (.@k ? ";" : "") + .@e$;
 		}
 		// Servants at home (put away, or not out): the companions Servant has looked after that are not out now.
@@ -504,6 +515,7 @@ OnCmd:
 			end;
 		}
 L_DepartClear:
+		callsub L_GDepart, .@i;	// 0.3.38: its lost pieces are owed to you
 		setd "srv_n" + .@i + "$", "";
 		setd "srv_t" + .@i + "$", "";
 		setd "srv_f" + .@i, 0;
@@ -524,6 +536,7 @@ L_DepartClear:
 		setd "srv_hl" + .@i, 0;	// 0.3.35
 		setd "srv_dh" + .@i, 0;
 		setd "srv_ds" + .@i, 0;
+		setd "srv_so" + .@i, 0;	// 0.3.37
 		callsub L_Reply, .@req, "ok|";
 		end;
 	}
@@ -745,6 +758,7 @@ L_DepartClear:
 		setd "srv_hl" + .@i, 0;	// 0.3.35
 		setd "srv_dh" + .@i, 0;
 		setd "srv_ds" + .@i, 0;
+		setd "srv_so" + .@i, 0;	// 0.3.37
 		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
 		if (getlook(LOOK_HAIR, .@cid) < 0) {
 			callsub L_Reply, .@req, "err|It was made, but it is not out. Summon it in the Companions window, then set its look here.";
@@ -1188,6 +1202,23 @@ L_DepartClear:
 		end;
 	}
 
+	// ---- Skills only (0.3.37) ---------------------------------------------------------------------------------
+	// so <cid> <0|1>  -> ok|<0|1>   no plain attacks: only its Attack list (L_Mode marker, L_Cast walks it into reach)
+	if (.@op$ == "so") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		.@v = (atoi(.@atcmd_parameters$[3]) != 0);
+		setd "srv_so" + .@i, .@v;
+		if (inarray(@srv_c, .@cid) >= 0)
+			callsub L_Mode, .@cid, .@cid;	// a shell's account id is its char id
+		callsub L_Reply, .@req, "ok|" + .@v;
+		end;
+	}
+
 	// ---- Mode (0.3.7) -----------------------------------------------------------------------------------------
 	// mode <cid> <m>   0 Aggressive, 1 Passive, 2 Roam, 3 Support, 4 Nothing   -> ok|<m>
 	// Roam on / off goes through the engine's own command (its answer shows in your chat box).
@@ -1447,7 +1478,7 @@ L_DepartClear:
 			.@on = 0;
 			for (.@q = 0; .@q < .@n1; .@q++) {
 				if (getvar(@inventorylist_idx[.@q], .@cid) == .@ni && getvar(@inventorylist_equip[.@q], .@cid))
-					.@on = 1;
+					.@on = .@q + 1;	// its row + 1
 			}
 			if (!.@on) {
 				delitemidx .@ni, 1, .@cid;
@@ -1455,6 +1486,8 @@ L_DepartClear:
 				callsub L_Reply, .@req, "err|" + .@nm$ + " can't wear that (job, level or gender). It is back in your bag.";
 				end;
 			}
+			// 0.3.38 gear guard: on the ledger
+			callsub L_GAdd, .@cid, callsub(L_GKeyI, .@cid, .@on - 1), getvar(@inventorylist_equip[.@on - 1], .@cid);
 			// Pieces it wore before and doesn't now: back to you.
 			.@back = 0;
 			for (.@q = 0; .@q < .@n1; .@q++) {
@@ -1670,6 +1703,12 @@ L_DepartClear:
 			if (.@got <= 0) {
 				callsub L_Reply, .@req, "err|" + .@nm$ + " could not take it. It is back in your bag.";
 				end;
+			}
+			if (.@kind == 0) {	// 0.3.38 gear guard: on the ledger (in its bag)
+				.@gk$ = .@id + ":" + .@ident + ":" + .@ref + ":" + .@c1 + ":" + .@c2 + ":" + .@c3 + ":" + .@c4 + ":" + .@gr;
+				for (.@o = 0; .@o < 5; .@o++)
+					.@gk$ += ":" + .@oid[.@o] + ":" + .@ova[.@o] + ":" + .@opa[.@o];
+				callsub L_GAdd, .@cid, .@gk$, 0;
 			}
 			callsub L_Reply, .@req, "ok|" + .@got;
 			end;
@@ -2209,6 +2248,7 @@ L_Cast:
 	.@md = getd("srv_m" + (.@cid - .base));	// 0.3.7: its mode
 	if (.@md == 4)
 		return;	// Nothing: it only follows
+	.@so = getd("srv_so" + (.@cid - .base)) && .@md < 3;	// 0.3.37 Skills only
 	.@now = gettimetick(0);
 	if (getd("@srv_ct_" + .@cid) - .@now > 0)
 		return;
@@ -2424,6 +2464,55 @@ L_Cast:
 			return;
 		}
 	}
+	// 0.3.37 Skills only: nothing was cast. The engine doesn't bring it closer (to it every monster it can see
+	// within 14 cells is "in range"), so: the nearest monster it may hit, further than the reach of the first
+	// Attack skill it has the SP for -> walk toward it (to 1 cell inside that reach). No SP for any: it stands.
+	if (!.@so || .@ne == 0 || getd("@srv_q0_" + .@cid + "$") == "")
+		return;
+	if (getd("@srv_sw_" + .@cid) - .@now > 0)
+		return;
+	.@reach = 0;
+	deletearray .@qe$;
+	explode(.@qe$, getd("@srv_q0_" + .@cid + "$"), ",");
+	for (.@e = 0; .@e < getarraysize(.@qe$); .@e++) {
+		deletearray .@f$;
+		explode(.@f$, .@qe$[.@e], ":");
+		.@cs$ = getd("$@srv_cs_" + atoi(.@f$[0]) + "$");
+		if (.@cs$ == "")
+			continue;
+		deletearray .@w$;
+		explode(.@w$, .@cs$, ",");
+		deletearray .@spl$;
+		explode(.@spl$, .@w$[7], ":");
+		.@x = min(atoi(.@f$[1]), getarraysize(.@spl$)) - 1;
+		.@x = max(0, .@x);
+		if (.@sp < atoi(.@spl$[.@x]))
+			continue;
+		if (atoi(.@w$[1]) == 2)
+			.@reach = max(1, atoi(.@w$[4]));
+		else
+			.@reach = max(1, atoi(.@w$[3]));
+		break;
+	}
+	if (.@reach <= 0)
+		return;	// no SP for any of them
+	.@best = 0;
+	for (.@t = 1; .@t < .@ne; .@t++)
+		if (.@ed[.@t] < .@ed[.@best])
+			.@best = .@t;
+	.@dd = .@ed[.@best];
+	if (.@dd <= .@reach)
+		return;	// in reach: its skill is only waiting
+	.@r = max(1, .@reach - 1);
+	.@tx = .@ex[.@best] - (.@ex[.@best] - .@sx) * .@r / .@dd;
+	.@ty = .@ey[.@best] - (.@ey[.@best] - .@sy) * .@r / .@dd;
+	setd "@srv_sw_" + .@cid, .@now + 1500;
+	if (@srv_dbg)
+		dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": skills only, walk to " + .@tx + "," + .@ty + " (monster at " + .@dd + ", reach " + .@reach + ")";
+	// a walk the engine cut short leaves rAthena's forced-walk flag set, and unitwalk refuses it till then
+	unitstopwalk .@aid, USW_FORCE_STOP;
+	if (!unitwalk(.@aid, .@tx, .@ty))
+		unitwalkto .@aid, .@ei[.@best];
 	return;
 
 // 0.3.7 Mode marker: every mode but Aggressive puts a status on the Servant that does nothing by itself (recall-item
@@ -2444,6 +2533,15 @@ L_Mode:
 		} else if (getstatus(.@mk[.@q], 0, .@cid))
 			sc_end .@mk[.@q], .@aid;
 	}
+	// 0.3.37 Skills only: SC_ALL_PRONTERA_RECALL (another recall timer that does nothing here) -> the engine's
+	// strategy skills_only (Attack: false). Only with an Attack list (L_UseQ), not in Support / Nothing.
+	.@so = getd("srv_so" + (.@cid - .base)) && .@md < 3 && getd("@srv_q0_" + .@cid + "$") != "";
+	if (.@so) {
+		if (!getstatus(SC_ALL_PRONTERA_RECALL, 0, .@cid))
+			sc_start SC_ALL_PRONTERA_RECALL, 3600000, 1, 10000, SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_NORATEDEF, .@aid;
+		unitstopattack .@aid;	// a plain attack it was on before (unit_attack keeps going by itself)
+	} else if (getstatus(SC_ALL_PRONTERA_RECALL, 0, .@cid))
+		sc_end SC_ALL_PRONTERA_RECALL, .@aid;
 	return;
 
 // 0.3.7 Roam: the engine keeps it in the companion's row (roam column). Read every 2 s for your Servants that are
@@ -2495,8 +2593,12 @@ L_Fast:
 		// 0.3.2: no Silence any more (it came back at every appearance: a summon, every warp / map change, a
 		// recall after death, which looked like a Silence loop). Instead its build is put back at once and again at
 		// every look (0.25 s) for 2 s after it appeared, in case the engine grants its tree a little later.
-		if (inarray(@srv_on, @srv_c[.@k]) < 0)
+		if (inarray(@srv_on, @srv_c[.@k]) < 0) {
 			setd "@srv_fx_" + @srv_c[.@k], gettimetick(0) + 2000;
+			setd "@srv_gf_" + @srv_c[.@k], 1;	// 0.3.38 gear guard (L_GSync): it has just appeared
+		}
+		if (readparam(Hp, @srv_c[.@k]) <= 0)
+			setd "@srv_gd_" + @srv_c[.@k], 1;	// 0.3.38 gear guard: it has been dead
 		if (getd("@srv_fx_" + @srv_c[.@k]) - gettimetick(0) > 0 && getd("srv_sk" + (@srv_c[.@k] - .base) + "$") != "")
 			callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
 		callsub L_Mode, @srv_c[.@k], @srv_a[.@k];
@@ -3003,6 +3105,13 @@ L_Give:
 	if (!delitemidx(getvar(@inventorylist_idx[.@q], .@c), .@am, .@c))
 		return;
 	getitem4 .@id, .@am, .@ident, .@ref, .@attr, .@c1, .@c2, .@c3, .@c4, .@gr, .@oid, .@ova, .@opa;
+	.@t = getiteminfo(.@id, ITEMINFO_TYPE);
+	if (.@t == IT_WEAPON || .@t == IT_ARMOR || .@t == IT_SHADOWGEAR) {	// 0.3.38 gear guard: yours again
+		.@gk$ = .@id + ":" + .@ident + ":" + .@ref + ":" + .@c1 + ":" + .@c2 + ":" + .@c3 + ":" + .@c4 + ":" + .@gr;
+		for (.@o = 0; .@o < 5; .@o++)
+			.@gk$ += ":" + .@oid[.@o] + ":" + .@ova[.@o] + ":" + .@opa[.@o];
+		callsub L_GDel, .@c, .@gk$;
+	}
 	return;
 
 // Points to raise a stat from 1 to getarg(0): the server's renewal cost (pc.cpp PC_STATUS_POINT_COST).
@@ -3417,6 +3526,293 @@ L_Reply:
 			dispbottom "@@reply " + .@rq + " 1/1 ";
 		else
 			dispbottom "@@reply " + .@rq + " " + (.@p + 1) + "/" + .@parts + " " + substr(.@t$, .@p * 180, .@e);
+	}
+	return;
+
+// ---- 0.3.38 Gear guard (Sensei): what you gave a Servant comes back if it is lost ----------------------------------
+// A tester lost every custom-ID piece a Servant wore when it died. Death itself takes nothing (population_engine.cpp
+// population_engine_on_shell_death keeps the corpse dressed); a recall rebuilds the gear from cp_companion_persistence
+// (population_engine_shell_equip_item / pop_companion_restore_gear_detail), and a piece the server can't add then is
+// skipped without a word and the next save writes the row without it.
+// Ledger on YOUR character, per Servant: srv_gl<i>$[] = "<key>|<pos>|<own>|<state>", key = "id:identify:refine:card1:
+// card2:card3:card4:grade" + ":opt id:opt value:opt param" x 5 (L_GKeyI, and the same built in op wear / give), pos =
+// where it was worn at the last look (0 = in its bag), own = how many of that exact piece YOU had then (bag + cart +
+// storage, L_GOwn), state 0 held, 1 lost (to be made again), 2 missing, wait (your storage was open).
+// srv_gid<i> = the row's id the ledger belongs to (another Servant on that index: ledger dropped).
+// In: op wear / give (equipment), and on a companion that started unequipped (row start_unequipped = 1) every piece
+// it has (all of it is yours: given by trade too). Out: L_Give (takeoff, pushed off, depart).
+// L_GSync (every 2 s, alive Servants only): a missing piece is LOST only when the Servant has just appeared (summon,
+// login, recall: not in @srv_on, or @srv_gf_<cid> from L_Fast) or has been dead since the last look (@srv_gd_<cid>)
+// AND you don't now have one more of that exact piece than at the last look (it came back to you: @companion gear,
+// the engine's hand-back on a job change). Missing at any other time = taken away on purpose: dropped. So a piece
+// is only ever made again when nothing says it went anywhere.
+// Lost: made again in its bag (getitem4 ... <its account id>) and put back on where it was; no room -> your bag;
+// an item the server doesn't know now (its mod is off: getiteminfo -1) stays lost and is tried again every 2 s.
+// Depart: lost pieces move to srv_gow$[] (owed to you, L_GOwed).
+
+// key of row getarg(1) of getinventorylist <char id getarg(0)>
+L_GKeyI:
+	.@c = getarg(0);
+	.@q = getarg(1);
+	.@k$ = getvar(@inventorylist_id[.@q], .@c) + ":" + getvar(@inventorylist_identify[.@q], .@c) + ":" + getvar(@inventorylist_refine[.@q], .@c)
+		+ ":" + getvar(@inventorylist_card1[.@q], .@c) + ":" + getvar(@inventorylist_card2[.@q], .@c) + ":" + getvar(@inventorylist_card3[.@q], .@c)
+		+ ":" + getvar(@inventorylist_card4[.@q], .@c) + ":" + getvar(@inventorylist_enchantgrade[.@q], .@c);
+	for (.@o = 1; .@o <= 5; .@o++)
+		.@k$ += ":" + getvar(getd("@inventorylist_option_id" + .@o + "[" + .@q + "]"), .@c) + ":" + getvar(getd("@inventorylist_option_value" + .@o + "[" + .@q + "]"), .@c)
+			+ ":" + getvar(getd("@inventorylist_option_parameter" + .@o + "[" + .@q + "]"), .@c);
+	return .@k$;
+
+// key -> @srv_gk[0..7] (id, identify, refine, card1-4, grade), @srv_goi / @srv_gov / @srv_gop[0..4] (random options)
+L_GParse:
+	explode(.@f$, getarg(0), ":");
+	for (.@x = 0; .@x < 8; .@x++)
+		@srv_gk[.@x] = atoi(.@f$[.@x]);
+	for (.@o = 0; .@o < 5; .@o++) {
+		@srv_goi[.@o] = atoi(.@f$[8 + .@o * 3]);
+		@srv_gov[.@o] = atoi(.@f$[9 + .@o * 3]);
+		@srv_gop[.@o] = atoi(.@f$[10 + .@o * 3]);
+	}
+	return;
+
+// How many of that exact piece you have: bag + cart + storage. -1 = your storage is open (can't be counted now),
+// -2 = the server doesn't know the item.
+L_GOwn:
+	callsub L_GParse, getarg(0);
+	if (getiteminfo(@srv_gk[0], ITEMINFO_TYPE) == -1)
+		return -2;
+	.@s = storagecountitem2(@srv_gk[0], @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6]);
+	if (.@s < 0)
+		return -1;
+	.@n = countitem4(@srv_gk[0], @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6], @srv_gk[7], @srv_goi, @srv_gov, @srv_gop);
+	if (checkcart())
+		.@n += cartcountitem2(@srv_gk[0], @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6]);
+	return .@n + .@s;
+
+// L_GAdd <char id>, <key>, <pos>: a piece of yours it has now
+L_GAdd:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	callsub L_GRow, .@cid;
+	.@own = callsub(L_GOwn, getarg(1));
+	.@gv$ = "srv_gl" + .@i + "$";
+	setd .@gv$ + "[" + getarraysize(getd(.@gv$)) + "]", getarg(1) + "|" + getarg(2) + "|" + max(0, .@own) + "|0";
+	return;
+
+// L_GDel <char id>, <key>: that piece came back to you (one entry; a held one before a lost one)
+L_GDel:
+	.@gv$ = "srv_gl" + (getarg(0) - .base) + "$";
+	.@n = getarraysize(getd(.@gv$));
+	.@hit = -1;
+	for (.@e = 0; .@e < .@n; .@e++) {
+		explode(.@f$, getd(.@gv$ + "[" + .@e + "]"), "|");
+		if (.@f$[0] == getarg(1) && (.@hit < 0 || .@f$[3] == "0"))
+			.@hit = .@e;
+	}
+	if (.@hit >= 0)
+		deletearray getd(.@gv$ + "[" + .@hit + "]"), 1;
+	return;
+
+// The row id the ledger is for; a different one (the index was given to a new Servant) drops the old ledger.
+// Also caches start_unequipped in @srv_su_<cid> (1 no, 2 yes).
+L_GRow:
+	.@cid = getarg(0);
+	.@i = .@cid - .base;
+	if (getd("@srv_su_" + .@cid) && !getarg(1, 0))
+		return;
+	.@rid = 0;
+	.@su = 0;
+	if (query_sql("SELECT `id`, `start_unequipped` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+			+ " AND `shell_index` = " + .@i, .@rid, .@su) < 1)
+		return;
+	setd "@srv_su_" + .@cid, .@su ? 2 : 1;
+	if (getd("srv_gid" + .@i) != .@rid) {
+		deletearray getd("srv_gl" + .@i + "$");
+		setd "srv_gid" + .@i, .@rid;
+	}
+	return;
+
+// L_GSync <char id>, <account id>: the look every 2 s (see the top of this part)
+L_GSync:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@i = .@cid - .base;
+	if (readparam(Hp, .@cid) <= 0) {
+		setd "@srv_gd_" + .@cid, 1;
+		return;	// a corpse is left alone
+	}
+	.@win = (inarray(@srv_on, .@cid) < 0 || getd("@srv_gf_" + .@cid) || getd("@srv_gd_" + .@cid));
+	setd "@srv_gf_" + .@cid, 0;
+	setd "@srv_gd_" + .@cid, 0;
+	callsub L_GRow, .@cid, .@win;
+	.@bare = (getd("@srv_su_" + .@cid) == 2);
+	.@gv$ = "srv_gl" + .@i + "$";
+	.@ln = getarraysize(getd(.@gv$));
+	if (.@ln == 0 && !.@bare)
+		return;
+	// its equipment now
+	getinventorylist .@cid;
+	.@n1 = getvar(@inventorylist_count, .@cid);
+	.@pc = 0;
+	for (.@q = 0; .@q < .@n1; .@q++) {
+		.@t = getiteminfo(getvar(@inventorylist_id[.@q], .@cid), ITEMINFO_TYPE);
+		if (.@t != IT_WEAPON && .@t != IT_ARMOR && .@t != IT_SHADOWGEAR)
+			continue;
+		.@pk$[.@pc] = callsub(L_GKeyI, .@cid, .@q);
+		.@pe[.@pc] = getvar(@inventorylist_equip[.@q], .@cid);
+		.@pt[.@pc] = 0;
+		.@pc++;
+	}
+	.@chg = 0;
+	.@nk = 0;	// the ledger as it stays: .@ke$[]
+	.@nl = 0;	// lost ones: .@lo[] (index in .@ke$)
+	for (.@e = 0; .@e < .@ln; .@e++) {
+		.@en$ = getd(.@gv$ + "[" + .@e + "]");
+		explode(.@f$, .@en$, "|");
+		.@st = atoi(.@f$[3]);
+		.@m = -1;
+		for (.@p = 0; .@p < .@pc && .@m < 0; .@p++) {
+			if (!.@pt[.@p] && .@pk$[.@p] == .@f$[0])
+				.@m = .@p;
+		}
+		if (.@m >= 0) {	// it has it
+			.@pt[.@m] = 1;
+			.@own = callsub(L_GOwn, .@f$[0]);
+			if (.@own < 0)
+				.@own = atoi(.@f$[2]);
+			.@ke$[.@nk] = .@f$[0] + "|" + .@pe[.@m] + "|" + .@own + "|0";
+			if (.@ke$[.@nk] != .@en$)
+				.@chg = 1;
+			.@nk++;
+			continue;
+		}
+		if (.@st == 1) {	// lost already, still to be made again
+			.@lo[.@nl] = .@nk;
+			.@nl++;
+			.@ke$[.@nk] = .@en$;
+			.@nk++;
+			continue;
+		}
+		.@own = callsub(L_GOwn, .@f$[0]);
+		if (.@own == -1 && (.@win || .@st == 2)) {	// your storage is open: decide once it is closed
+			.@ke$[.@nk] = .@f$[0] + "|" + .@f$[1] + "|" + .@f$[2] + "|2";
+			if (.@ke$[.@nk] != .@en$)
+				.@chg = 1;
+			.@nk++;
+			continue;
+		}
+		.@chg = 1;
+		if ((.@win || .@st == 2) && (.@own == -2 || .@own <= atoi(.@f$[2]))) {	// lost
+			.@lo[.@nl] = .@nk;
+			.@nl++;
+			.@ke$[.@nk] = .@f$[0] + "|" + .@f$[1] + "|" + .@f$[2] + "|1";
+			.@nk++;
+		}
+		// else: it went back to you, or was taken away: off the ledger
+	}
+	// a companion that started unequipped: whatever else it has is yours too (trade, or worn before 0.3.38)
+	if (.@bare) {
+		for (.@p = 0; .@p < .@pc; .@p++) {
+			if (.@pt[.@p])
+				continue;
+			.@own = callsub(L_GOwn, .@pk$[.@p]);
+			.@ke$[.@nk] = .@pk$[.@p] + "|" + .@pe[.@p] + "|" + max(0, .@own) + "|0";
+			.@nk++;
+			.@chg = 1;
+		}
+	}
+	// lost ones: made again
+	.@nm$ = strcharinfo(0, .@cid);
+	for (.@x = 0; .@x < .@nl; .@x++) {
+		explode(.@f$, .@ke$[.@lo[.@x]], "|");
+		callsub L_GParse, .@f$[0];
+		.@id = @srv_gk[0];
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == -1) {
+			if (!getd("@srv_gn_" + .@cid + "_" + .@id)) {
+				setd "@srv_gn_" + .@cid + "_" + .@id, 1;
+				dispbottom "Servant: " + .@nm$ + " lost item " + .@id + ". The server doesn't know that item now (is its mod off?). It is kept on the list and comes back when it can.";
+			}
+			continue;
+		}
+		copyarray .@oid[0], @srv_goi[0], 5;
+		copyarray .@ova[0], @srv_gov[0], 5;
+		copyarray .@opa[0], @srv_gop[0], 5;
+		setarray .@g[0], @srv_gk[1], @srv_gk[2], @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6], @srv_gk[7];
+		.@pos = atoi(.@f$[1]);
+		deletearray .@rm$;
+		explode(.@rm$, callsub(L_Room, .@cid), ",");
+		.@w = getiteminfo(.@id, ITEMINFO_WEIGHT);
+		.@done = 0;
+		if (atoi(.@rm$[0]) + .@w <= atoi(.@rm$[1]) && (.@pos > 0 || atoi(.@rm$[2]) < 20)) {
+			.@b = countitem4(.@id, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa, .@aid);
+			getitem4 .@id, 1, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa, .@aid;
+			if (countitem4(.@id, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa, .@aid) > .@b) {
+				.@done = 1;
+				if (.@pos > 0) {
+					.@loc = getiteminfo(.@id, ITEMINFO_LOCATIONS);
+					if (((.@pos == 8 || .@pos == 128) && (.@loc & 136) == 136) || (.@pos == 32 && .@loc == 2)
+							|| ((.@pos == 1048576 || .@pos == 2097152) && (.@loc & 3145728) == 3145728))
+						equip .@id, .@cid, .@pos;
+					else if (.@pos & .@loc)
+						equip .@id, .@cid;
+				}
+				.@ke$[.@lo[.@x]] = .@f$[0] + "|" + .@pos + "|" + .@f$[2] + "|0";	// where it is now: the next look
+				dispbottom "Servant: " + .@nm$ + "'s " + getitemname(.@id) + " was lost and is back" + (.@pos > 0 ? "." : " in its bag.");
+			}
+		}
+		if (!.@done && checkweight(.@id, 1)) {
+			.@b = countitem4(.@id, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa);
+			getitem4 .@id, 1, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa;
+			if (countitem4(.@id, .@g[0], .@g[1], 0, .@g[2], .@g[3], .@g[4], .@g[5], .@g[6], .@oid, .@ova, .@opa) > .@b) {
+				.@done = 1;
+				.@ke$[.@lo[.@x]] = "";	// yours again: off the ledger
+				dispbottom "Servant: " + .@nm$ + "'s " + getitemname(.@id) + " was lost. " + .@nm$ + " can't carry it, so it is back in your bag.";
+			}
+		}
+		if (!.@done && !getd("@srv_gn_" + .@cid + "_" + .@id)) {
+			setd "@srv_gn_" + .@cid + "_" + .@id, 1;
+			dispbottom "Servant: " + .@nm$ + "'s " + getitemname(.@id) + " was lost. Neither of you has room for it now; it comes back when one of you has.";
+		}
+		.@chg = 1;
+	}
+	if (.@chg) {
+		deletearray getd(.@gv$);
+		.@w = 0;
+		for (.@e = 0; .@e < .@nk; .@e++) {
+			if (.@ke$[.@e] == "")
+				continue;
+			setd .@gv$ + "[" + .@w + "]", .@ke$[.@e];
+			.@w++;
+		}
+	}
+	return;
+
+// L_GDepart <index>: a Servant departs; its lost pieces are owed to you (srv_gow$[] keys), the rest of its ledger goes
+L_GDepart:
+	.@gv$ = "srv_gl" + getarg(0) + "$";
+	.@n = getarraysize(getd(.@gv$));
+	for (.@e = 0; .@e < .@n; .@e++) {
+		explode(.@f$, getd(.@gv$ + "[" + .@e + "]"), "|");
+		if (.@f$[3] == "1")
+			srv_gow$[getarraysize(srv_gow$)] = .@f$[0];
+	}
+	deletearray getd(.@gv$);
+	setd "srv_gid" + getarg(0), 0;
+	return;
+
+// Owed pieces (a Servant departed with pieces lost): to your bag when the server knows the item and you have room
+L_GOwed:
+	.@n = getarraysize(srv_gow$);
+	for (.@e = .@n - 1; .@e >= 0; .@e--) {
+		callsub L_GParse, srv_gow$[.@e];
+		.@id = @srv_gk[0];
+		if (getiteminfo(.@id, ITEMINFO_TYPE) == -1 || !checkweight(.@id, 1))
+			continue;
+		.@b = countitem4(.@id, @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6], @srv_gk[7], @srv_goi, @srv_gov, @srv_gop);
+		getitem4 .@id, 1, @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6], @srv_gk[7], @srv_goi, @srv_gov, @srv_gop;
+		if (countitem4(.@id, @srv_gk[1], @srv_gk[2], 0, @srv_gk[3], @srv_gk[4], @srv_gk[5], @srv_gk[6], @srv_gk[7], @srv_goi, @srv_gov, @srv_gop) > .@b) {
+			deletearray srv_gow$[.@e], 1;
+			dispbottom "Servant: " + getitemname(.@id) + " (lost by a Servant that departed) is back in your bag.";
+		}
 	}
 	return;
 }

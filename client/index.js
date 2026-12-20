@@ -370,7 +370,7 @@ export default function init(parameters, api) {
                 const n = f.map(Number);
                 return { cid: n[0], name: f[1], job: n[2], blv: n[3], jlv: n[4], bexp: n[5], jexp: n[6], sex: n[7], hair: n[8], hc: n[9], cc: n[10], free: n[11], st: n.slice(12, 18), max: n.slice(18, 24),
                     tr: n.length >= 37 ? n.slice(24, 30) : [0, 0, 0, 0, 0, 0], tmax: n.length >= 37 ? n.slice(30, 36) : [0, 0, 0, 0, 0, 0], tfree: n.length >= 37 ? n[36] : 0, path: n[37] || 0, mode: n[38] || 0, vit: n.length >= 45 ? n.slice(39, 45) : null, persona: n[45] || 0,
-                    hl: n[46] || 70, dh: n[47] || 40, ds: n[48] || 20 };   // 0.3.35 marks: heal %, potion HP % / SP %
+                    hl: n[46] || 70, dh: n[47] || 40, ds: n[48] || 20, so: n[49] || 0 };   // 0.3.37 so: Skills only   // 0.3.35 marks: heal %, potion HP % / SP %
             }).filter(s => Number.isFinite(s.cid));
             for (const x of list) { const js = jobSeen.get(x.cid); if (!js) jobSeen.set(x.cid, { job: x.job, at: 0, re: true }); else if (js.job !== x.job) jobSeen.set(x.cid, { job: x.job, at: Date.now(), re: false }); }   // 0.3.25
             if (tab !== 'new' && !list.some(s => s.cid === tab) && !home.some(h => h.cid === tab)) tab = list[0]?.cid ?? 'new';
@@ -910,7 +910,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         return `<div class="usegrid"><div class="uts">${tabs}</div>
             <div class="uc"><div class="uh">${title}<span class="cnt">${picked.length}/${USE_MAX[k]}</span></div><div class="ul">${rows}</div></div>
             <div class="uc"><div class="uh">Skills</div><div class="up" data-scroll="up:${s.cid}:${k}">${pool}</div></div>
-            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') : ''}<span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
+            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') : `<button class="ck${s.so ? ' on' : ''}" data-act="useso"${busy ? ' disabled' : ''} title="No plain attacks: it only casts its Attack skills, and walks up to a monster to reach it. Out of SP it just stands. Needs at least one Attack skill; not in Support / Nothing">${s.so ? '☑' : '☐'} Skills only</button>`}<span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
     }
     // Skill Etc (0.3.4): skills it knows from outside its job's tree
     function etcHtml(s) {
@@ -1255,6 +1255,15 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
                     if (list.some(x => x.cid === cid)) { tab = cid; sub = 'stats'; say('Back in your party.', 'ok'); }
                     else say('Asked the game to bring it back: see your chat box.', '');
                 } else say(r.rest, 'err');
+            } catch { say('The server did not answer.', 'err'); }
+            busy = false; render(); return;
+        }
+        // 0.3.37 Skills only (Use > Attack), saved at once
+        if (act === 'useso' && s && !busy) {
+            busy = true; render();
+            try {
+                const r = await ask(`so ${s.cid} ${s.so ? 0 : 1}`);
+                if (r.ok) { s.so = +r.rest || 0; say(s.so ? 'Skills only: no plain attacks.' : 'Skills only off.', 'ok'); } else say(r.rest, 'err');
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
         }

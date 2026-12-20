@@ -21,6 +21,10 @@
 # "Stays by you": while it has a target it walks back to you (more than 2 cells away) and
 # otherwise stands (Hold ends its turn: no chase, no plain attack). Servant casts its Use
 # lists itself, so its buffs and heals go on.
+# 0.3.37 Skills only (its Use > Attack tab; with at least one Attack skill, not in Support / Nothing):
+#   ALL_PRONTERA_RECALL puts it in the strategy skills_only, Attack: false: the engine never makes a
+#   plain attack for it (population_engine_combat.cpp flag_skill_only; its own rotation is "none", so it
+#   does nothing at all there). npc/servant.txt L_Cast casts its Attack list and walks it into reach.
 Header:
   Type: POPULATION_STRATEGY_DB
   Version: 1
@@ -29,7 +33,23 @@ Body:
   - Mob: All
     Jobs:
       - Job: All
+        # 0.3.37 Skills only: a state per Servant, normal unless it has the Skills only marker
+        Start: normal
+        Strategies:
+          - Name: normal
+          - Name: skills_only
+            Attack: false
+            Rules:
+              - Name: servant_skills_only_off
+                Priority: 99
+                When: not_self_all_prontera_recall
+                Switch: normal
         Rules:
+          - Name: servant_skills_only_on
+            Priority: 99
+            When: self_all_prontera_recall
+            Switch: skills_only
+
           - Name: servant_idle_hold
             Priority: 12
             Count: { Enemy: any, Range: 14, Below: 1 }
