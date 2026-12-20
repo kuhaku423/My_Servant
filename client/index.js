@@ -187,9 +187,6 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .ib img { width: 24px; height: 24px; image-rendering: pixelated; }
 .ib .rf { position: absolute; right: 2px; bottom: 0; font-size: 10px; font-weight: 800; color: #4b5aa6; text-shadow: 0 0 2px #fff; }
 .it { user-select: none; height: 30px; flex: none; }
-.tip { position: absolute; z-index: 5; width: 260px; max-height: 360px; overflow-y: auto; padding: 8px 10px; border-radius: 10px; background: #fffdfa; border: 1px solid #cfd3f3; box-shadow: 0 6px 20px rgba(130, 120, 190, .35); font-size: 11px; }
-.tip .tt { font-weight: 800; font-size: 12px; margin-bottom: 2px; }
-.tip .td { margin: 6px 0; white-space: normal; }
 .skbar { display: flex; align-items: center; gap: 6px; flex: none; height: 44px; }
 .jts { display: flex; gap: 4px; flex: 1; min-width: 0; }
 .jt { position: relative; width: 40px; height: 42px; flex: none; border-radius: 9px; border: 1px solid #e4def6; background: #fff; padding: 2px 0 0; display: flex; flex-direction: column; align-items: center; }
@@ -277,6 +274,9 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .ui:disabled { opacity: .4; }
 .uf { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
 .uf .hint { flex: 1; }
+.thr { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.thr b { min-width: 26px; text-align: center; }
+.thrs { float: right; display: inline-flex; gap: 10px; margin-right: 10px; }
 .ck { height: 24px; border-radius: 12px; border: 1px solid #d8d3ee; background: #fff; color: var(--ink); font-weight: 700; padding: 0 10px; font-size: 11px; }
 .ck.on { border-color: #7aa6f0; background: #f2f7ff; color: #4b5aa6; }
 .btn.sm { height: 24px; padding: 0 12px; font-size: 11px; }
@@ -328,7 +328,24 @@ export default function init(parameters, api) {
     let busy = false, msg = '', msgKind = '';
 
     const say = (t, kind = '') => { msg = t; msgKind = kind; const m = root.querySelector('.foot .msg'); if (m) { m.textContent = t; m.className = 'msg ' + kind; } };
+    // 0.3.33: while you talk to an NPC the server takes no @ command (conf/battle/gm.conf atcommand_disable_npc: yes ->
+    // atcommand.cpp is_atcommand returns false while sd->npc_id is set) and sends the line out as PUBLIC chat
+    // ("Name : @servant 653 vit"). GM ids don't see it (command_enable). So nothing is sent while the game's NPC talk
+    // box, choice menu or input box (roBrowser NpcBox / NpcMenu / InputBox) is up, nor for 1.5 s after the last closes.
+    const npcWins = new Set();
+    let npcLast = 0;
+    const npcWin = c => { const r = c?.root; if (!r) return null; if (/^(NpcBox|NpcMenu|inputbox)$/.test(r.id || '')) return r; try { return r.querySelector?.('#NpcBox, #NpcMenu, #inputbox') || null; } catch { return null; } };
+    api.on('ui:append', c => { const w = npcWin(c); if (w) { npcWins.add(w); npcLast = Date.now(); } }, { replay: true });
+    api.on('ui:remove', c => { const w = npcWin(c); if (w && npcWins.delete(w)) npcLast = Date.now(); });
+    function npcTalk() {
+        for (const w of npcWins) {
+            if (!w.isConnected) { npcWins.delete(w); continue; }
+            if (w.getClientRects().length) { npcLast = Date.now(); return true; }   // shown
+        }
+        return Date.now() - npcLast < 1500;
+    }
     async function ask(text) {
+        if (npcTalk()) return { ok: false, rest: 'You are talking to an NPC: try again when the talk is over.' };
         const r = String(await api.server.request('servant', text, { timeout: 8000 }) ?? '');
         const i = r.indexOf('|');
         return { ok: r.slice(0, i < 0 ? r.length : i) === 'ok', rest: i < 0 ? '' : r.slice(i + 1) };
@@ -352,7 +369,8 @@ export default function init(parameters, api) {
                 const f = e.split(',');
                 const n = f.map(Number);
                 return { cid: n[0], name: f[1], job: n[2], blv: n[3], jlv: n[4], bexp: n[5], jexp: n[6], sex: n[7], hair: n[8], hc: n[9], cc: n[10], free: n[11], st: n.slice(12, 18), max: n.slice(18, 24),
-                    tr: n.length >= 37 ? n.slice(24, 30) : [0, 0, 0, 0, 0, 0], tmax: n.length >= 37 ? n.slice(30, 36) : [0, 0, 0, 0, 0, 0], tfree: n.length >= 37 ? n[36] : 0, path: n[37] || 0, mode: n[38] || 0, vit: n.length >= 45 ? n.slice(39, 45) : null, persona: n[45] || 0 };
+                    tr: n.length >= 37 ? n.slice(24, 30) : [0, 0, 0, 0, 0, 0], tmax: n.length >= 37 ? n.slice(30, 36) : [0, 0, 0, 0, 0, 0], tfree: n.length >= 37 ? n[36] : 0, path: n[37] || 0, mode: n[38] || 0, vit: n.length >= 45 ? n.slice(39, 45) : null, persona: n[45] || 0,
+                    hl: n[46] || 70, dh: n[47] || 40, ds: n[48] || 20 };   // 0.3.35 marks: heal %, potion HP % / SP %
             }).filter(s => Number.isFinite(s.cid));
             for (const x of list) { const js = jobSeen.get(x.cid); if (!js) jobSeen.set(x.cid, { job: x.job, at: 0, re: true }); else if (js.job !== x.job) jobSeen.set(x.cid, { job: x.job, at: Date.now(), re: false }); }   // 0.3.25
             if (tab !== 'new' && !list.some(s => s.cid === tab) && !home.some(h => h.cid === tab)) tab = list[0]?.cid ?? 'new';
@@ -526,7 +544,7 @@ export default function init(parameters, api) {
         if (!list.length && !home.length && tab !== 'new') tab = 'new';
         for (const e of root.querySelectorAll('[data-scroll]')) scrolls.set(e.dataset.scroll, [e.scrollTop, e.scrollLeft]);
         const rd = s && tab !== 'new' ? restDepart(s) : '';   // 0.3.15: Rest / Depart at the right end of the top row
-        root.innerHTML = `<div class="tabs">${tabs}${rd}</div><div class="card${s && tab !== 'new' && sub === 'skills' ? ' fill' : ''}" data-scroll="card:${tab}:${sub}">${card}</div><div class="foot"><span class="lf">${left}</span><span class="msg ${msgKind}">${esc(msg)}</span>${foot}</div>${modeRow}<div class="tip" hidden></div>`;
+        root.innerHTML = `<div class="tabs">${tabs}${rd}</div><div class="card${s && tab !== 'new' && sub === 'skills' ? ' fill' : ''}" data-scroll="card:${tab}:${sub}">${card}</div><div class="foot"><span class="lf">${left}</span><span class="msg ${msgKind}">${esc(msg)}</span>${foot}</div>${modeRow}`;
         // scroll positions back (now, and once more after the browser has laid the new content out)
         const back = () => { for (const e of root.querySelectorAll('[data-scroll]')) { const t = scrolls.get(e.dataset.scroll); if (t) { if (e.scrollTop !== t[0]) e.scrollTop = t[0]; if (e.scrollLeft !== t[1]) e.scrollLeft = t[1]; } } };
         setTimeout(back, 0);
@@ -557,6 +575,9 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
     const parseRoom = t => { const n = String(t || '').split(',').map(Number); return { w: n[0] || 0, cap: n[1] || 0, eq: n[2] || 0, po: n[3] || 0, am: n[4] || 0, inv: n.length > 5 ? n[5] : 1 }; };
     const wbar = r => { const pc = r.cap ? Math.min(100, r.w / r.cap * 100) : 0; return `<div class="wbar"><span>Weight</span><span class="b"><i class="${pc >= 90 ? 'hi' : ''}" style="width:${pc}%"></i></span><span class="wv" title="2000 + 30 per point of STR">${Math.floor(r.w / 10)} / ${Math.floor(r.cap / 10)}</span></div>`; };
     const cnt = (n, max) => `<span class="cnt${n >= max ? ' full' : ''}">${n} / ${max}</span>`;
+    // 0.3.35 marks (Sensei / tester): label < − v% +   (k: hl heal skills, dh potion HP, ds potion SP)
+    const THR = { hl: [10, 95], dh: [40, 95], ds: [20, 95] };
+    const thrHtml = (s, k, label, tip) => `<span class="thr" title="${tip}">${label} &lt; <button class="pm xs" data-act="thr" data-v="${k}" data-d="-5"${s[k] > THR[k][0] && !busy ? '' : ' disabled'}>−</button><b>${s[k]}%</b><button class="pm xs" data-act="thr" data-v="${k}" data-d="5"${s[k] < THR[k][1] && !busy ? '' : ' disabled'}>+</button></span>`;
     // a fixed row of slots: the boxes, then empty ones up to the count
     const slotsHtml = (boxes, max, drop) => `<div class="slots" data-drop="${drop}">${boxes.join('')}${'<div class="ib free"></div>'.repeat(Math.max(0, max - boxes.length))}</div>`;
     async function loadGear(cid) {
@@ -682,7 +703,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         const rm = items.room;
         return `${wbar(rm)}
             ${rm.inv ? '' : '<div class="need" title="Off, the game gives it free potions and ammo and ignores these">Settings → Population → "Companion inventory" is off.</div>'}
-            <div class="gh">Healing Item ${cnt(items.po.length, 10)}</div>
+            <div class="gh">Healing Item ${cnt(items.po.length, 10)}<span class="thrs">${thrHtml(s, 'dh', 'HP', 'Drinks an HP potion below this HP (the game itself: 40%)')}${thrHtml(s, 'ds', 'SP', 'Drinks an SP potion below this SP (the game itself: 20%)')}</span></div>
             ${slotsHtml(items.po.map(g => box(g, 'off', 'p')), 10, 'its')}
             <div class="gh">Ammo ${cnt(items.am.length, 10)}</div>
             ${slotsHtml(items.am.map(g => box(g, 'off', 'a')), 10, 'its')}
@@ -698,19 +719,15 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         return list.find(g => g.idx === idx) || (key[0] === 'w' ? gear.bag.find(g => g.idx === idx) : null);
     }
     const plain = t => esc(String(t || '').replace(/\^[0-9a-fA-F]{6}/g, '')).replace(/\n/g, '<br>');
+    // 0.3.32 (Sensei): item info (Gear / Healing items) floats over the game like skill info, so it can go past the window's edge
     function showInfo(g, x, y) {
-        const tip = root.querySelector('.tip');
-        if (!tip || !g) return;
+        if (!g) return;
         const it = api.items?.get?.(g.id) || {};
         const special = [254, 255, -256, 65280].includes(g.cards[0]);
         const cards = special ? [] : g.cards.filter(c => c > 0).map(c => api.items?.get?.(c)?.name || `#${c}`);
-        tip.innerHTML = `<div class="tt">${esc(itemName(g))}</div><div class="hint">${esc(slotName(g.pos))}${it.slots ? ` · ${it.slots} slot(s)` : ''}${g.grade ? ` · grade ${g.grade}` : ''}</div>
-            ${cards.length ? `<div class="hint">Cards: ${cards.map(esc).join(', ')}</div>` : ''}<div class="td">${plain(it.description) || 'No description.'}</div><div class="hint" style="text-align:right">click to close</div>`;
-        const r = root.getBoundingClientRect();
-        tip.hidden = false;
-        const w = tip.offsetWidth, h = tip.offsetHeight;
-        tip.style.left = Math.max(6, Math.min(r.width - w - 6, x - r.left + 8)) + 'px';
-        tip.style.top = Math.max(6, Math.min(r.height - h - 6, y - r.top + 8)) + 'px';
+        const hint = 'color:#918cab';
+        floatTip(`<div style="font-weight:800;font-size:12px;margin-bottom:2px">${esc(itemName(g))}</div><div style="${hint}">${esc(slotName(g.pos))}${it.slots ? ` · ${it.slots} slot(s)` : ''}${g.grade ? ` · grade ${g.grade}` : ''}</div>
+            ${cards.length ? `<div style="${hint}">Cards: ${cards.map(esc).join(', ')}</div>` : ''}<div style="margin:6px 0;white-space:normal">${plain(it.description) || 'No description.'}</div><div style="text-align:right;${hint}">click to close</div>`, x, y);
     }
 
     // ---- skills ----------------------------------------------------------------------------------------------------------
@@ -783,7 +800,10 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
     const parseUse = t => {
         const f = String(t || '').split(';');
         const ids = x => (x && x !== '-' ? x.split(',').map(e => e.split(':').map(Number)).filter(([i]) => i > 0).map(([i, l]) => [i, l > 0 ? l : 0]) : []);
-        return { set: !!t, a: ids(f[0]), s: ids(f[1]), p: ids(f[2]), pf: t ? f[3] === '1' : true };
+        // 0.3.34: a skill whose kind was fixed (Signum Crucis was a Party Buff ...) drops out of the list it no longer
+        // fits (the server stops casting it there); the next change of that list saves it without
+        const fits = k => ([i]) => { const v = SKD?.s?.[i]?.[3]; return v === undefined || v === k || (v === 'q' && (k === 's' || k === 'p')); };
+        return { set: !!t, a: ids(f[0]).filter(fits('a')), s: ids(f[1]).filter(fits('s')), p: ids(f[2]).filter(fits('p')), pf: t ? f[3] === '1' : true };
     };
     // 0.3.9: side tabs in letters, like the Inventory's; 0.3.11: 3 letters (Party was cut off), Self / Party up to 20
     const USE_COLS = [['a', 'Attack', 'Atk'], ['s', 'Self Buff', 'Slf'], ['p', 'Party Buff', 'Pty']];
@@ -890,7 +910,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         return `<div class="usegrid"><div class="uts">${tabs}</div>
             <div class="uc"><div class="uh">${title}<span class="cnt">${picked.length}/${USE_MAX[k]}</span></div><div class="ul">${rows}</div></div>
             <div class="uc"><div class="uh">Skills</div><div class="up" data-scroll="up:${s.cid}:${k}">${pool}</div></div>
-            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button><span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
+            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') : ''}<span class="hint">${u.set ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
     }
     // Skill Etc (0.3.4): skills it knows from outside its job's tree
     function etcHtml(s) {
@@ -923,21 +943,25 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
     // 0.3.20 (Sensei): skill info floats over the game (on the page, not in the window), so it can go past the window's edge
     let skTip = null;
     const hideSkTip = () => { if (skTip) skTip.style.display = 'none'; };
-    function showSkillInfo(id, x, y) {
-        const d = SKD?.s?.[id];
-        if (!d) return;
+    function floatTip(html, x, y) {
         if (!skTip) {
             skTip = document.createElement('div');
             skTip.style.cssText = 'position:fixed;z-index:100000;width:260px;max-height:70vh;overflow-y:auto;scrollbar-width:none;padding:8px 10px;border-radius:10px;background:#fffdfa;border:1px solid #cfd3f3;box-shadow:0 6px 20px rgba(130,120,190,.35);font:11px/1.35 sans-serif;color:#5b5679;display:none;';
             skTip.addEventListener('mousedown', ev => { if (ev.button === 0) hideSkTip(); });
             document.body.appendChild(skTip);
         }
-        skTip.innerHTML = `<div style="font-weight:800;font-size:12px;margin-bottom:2px">${esc(d[1])}</div><div style="margin:6px 0">${(d[2] || []).map(l => `<div>${plain(l) || '&nbsp;'}</div>`).join('')}</div><div style="text-align:right;color:#918cab">click to close</div>`;
+        skTip.innerHTML = html;
+        skTip.scrollTop = 0;
         skTip.style.display = 'block';
         const w = skTip.offsetWidth, h = skTip.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
         const gap = 36;   // 0.3.22 (Sensei): further right of the click (it covered the skill); left of it if there's no room
         skTip.style.left = Math.max(6, x + gap + w + 6 <= vw ? x + gap : x - gap - w) + 'px';
         skTip.style.top = Math.max(6, Math.min(vh - h - 6, y + 8)) + 'px';
+    }
+    function showSkillInfo(id, x, y) {
+        const d = SKD?.s?.[id];
+        if (!d) return;
+        floatTip(`<div style="font-weight:800;font-size:12px;margin-bottom:2px">${esc(d[1])}</div><div style="margin:6px 0">${(d[2] || []).map(l => `<div>${plain(l) || '&nbsp;'}</div>`).join('')}</div><div style="text-align:right;color:#918cab">click to close</div>`, x, y);
     }
     document.addEventListener('mousedown', ev => { if (ev.button === 0 && skTip && !skTip.contains(ev.target)) hideSkTip(); }, true);
 
@@ -1234,6 +1258,19 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
         }
+        // 0.3.35 marks: heal % (Use tab), potion HP % / SP % (Items tab), saved at once
+        if (act === 'thr' && s && !busy) {
+            const k = b.dataset.v, [lo, hi] = THR[k] || [0, 0];
+            if (!THR[k]) return;
+            const v = { hl: s.hl, dh: s.dh, ds: s.ds };
+            v[k] = Math.max(lo, Math.min(hi, v[k] + +b.dataset.d));
+            busy = true; render();
+            try {
+                const r = await ask(`thr ${s.cid} ${v.hl} ${v.dh} ${v.ds}`);
+                if (r.ok) { const [a, c, d] = r.rest.split(',').map(Number); s.hl = a; s.dh = c; s.ds = d; say(''); } else say(r.rest, 'err');
+            } catch { say('The server did not answer.', 'err'); }
+            busy = false; render(); return;
+        }
         if (act === 'mode' && s && !busy) {
             const m = +b.dataset.v;
             if (m === s.mode) return;
@@ -1404,8 +1441,6 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
     root.addEventListener('scroll', ev => { const k = ev.target?.dataset?.scroll; if (k) scrolls.set(k, [ev.target.scrollTop, ev.target.scrollLeft]); }, true);
     root.addEventListener('mousedown', ev => {
         if (ev.target.closest?.('button[data-act]')) ev.preventDefault();   // no focus on a button: the redraw must not move the view
-        const tip = root.querySelector('.tip');
-        if (tip && !tip.hidden && ev.button === 0) tip.hidden = true;
     });
     root.addEventListener('change', ev => {
         const el = ev.target;
@@ -1435,10 +1470,10 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         const s = sel();
         return (edit && s && (edit.st.some((v, i) => v !== s.st[i]) || edit.tr.some((v, i) => v !== s.tr[i]))) || (lookEdit && s && (lookEdit.hair !== s.hair || lookEdit.hc !== s.hc || lookEdit.cc !== s.cc))
             || (sk && s && sk.cid === s.cid && sk.edit && skChanged())
-            || root.querySelector('input:focus, select:focus, .tip:not([hidden])');
+            || root.querySelector('input:focus, select:focus');
     };
     async function refresh() {
-        if (!win.isOpen() || busy) return;
+        if (!win.isOpen() || busy || npcTalk()) return;
         await load();
         if (!editing()) render();
     }
@@ -1453,7 +1488,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         poll = setInterval(refresh, 3000);
     }
     function toggle() { hideSkTip(); if (win.isOpen()) win.hide(); else open(); }
-    win.onClose?.(() => clearInterval(poll));
+    win.onClose?.(() => { clearInterval(poll); hideSkTip(); });
 
     const dock = getDock(here('./assets/servant.png'));
     const hIc = dock.add('servant', { title: 'My Servant', icon: here('./assets/servant.png'), order: 50, onClick: toggle });
@@ -1469,7 +1504,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         return EM;
     };
     async function vitTick() {
-        if (!inGame || vitBusy || !entities()) return;
+        if (!inGame || vitBusy || npcTalk() || !entities()) return;
         vitBusy = true;
         try {
             const r = await ask('vit');

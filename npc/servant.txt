@@ -113,7 +113,7 @@
 //=        list: header + ",<lang>,<freq>" (index 8, 9), entry + ",<persona>" (index 45), home + ",<persona>" (index 10).
 //================================================================================
 
--	script	Servant	-1,{
+-	script	Servant::MyServant	-1,{
 	end;
 
 OnInit:
@@ -125,6 +125,10 @@ OnInit:
 		SC_PROVIDENCE, SC_SECRAMENT, SC_RENOVATIO, SC_LAUDAAGNUS, SC_LAUDARAMUS, SC_EXPIATIO, SC_WINDWALK, SC_DEFENDER,
 		SC_DUPLELIGHT, SC_COMPETENTIA, SC_RELIGIO, SC_BENEDICTUM, SC_ODINS_POWER, SC_SPIRIT,
 		SC_EPICLESIS, SC_A_VITA, SC_A_TELUM, SC_PRE_ACIES;
+	// 0.3.35: the potions it drinks itself above the game's marks (L_Drink), best first: the game's own lists
+	// (population_shell_inventory.cpp kHpItems / kSpItems)
+	setarray .dkh[0], 547, 546, 545, 504, 503, 502, 501, 509, 508, 507;
+	setarray .dks[0], 505, 533, 510;
 	// 0.3.26 (Sensei): test commands for GM accounts only (level 99)
 	bindatcmd "sblvl", strnpcinfo(3) + "::OnTestB", 99, 99;	// test commands (see L_Test)
 	bindatcmd "sjlvl", strnpcinfo(3) + "::OnTestJ", 99, 99;
@@ -197,7 +201,9 @@ OnTimer1750:
 		end;
 	if (!getcharid(1))
 		end;
+	freeloop(1);	// 0.3.36: after a login / recall every Servant is new: L_Skills + L_Cast ... for each went over check_gotocount ("infinity loop !")
 	callsub L_Fast;
+	freeloop(0);
 	end;
 
 OnTimer2000:
@@ -254,7 +260,11 @@ L_PEv:
 	}
 	.@want = rand(1, 2);
 	for (.@q = 0; .@q < .@want && .@n > 0; .@q++) {
-		.@r = rand(.@n);
+		// 0.3.35: rand(1) is an error that ends the script (script.cpp buildin_rand: range - 1 < 1), so one
+		// Servant out said nothing at login / level up / death and the map server showed "range (0) is too small"
+		.@r = 0;
+		if (.@n > 1)
+			.@r = rand(.@n);
 		callsub L_Talk, .@cand[.@r], .@ev, 1, BaseLevel;
 		.@cand[.@r] = .@cand[.@n - 1];
 		.@n--;
@@ -400,6 +410,7 @@ OnCmd:
 			.@e$ += "," + readparam(Hp, .@cid) + "," + readparam(MaxHp, .@cid) + "," + readparam(Sp, .@cid) + "," + readparam(MaxSp, .@cid)
 				+ "," + readparam(Ap, .@cid) + "," + readparam(MaxAp, .@cid);
 			.@e$ += "," + getd("srv_pe" + .@i);	// 0.3.30 Persona (index 45)
+			.@e$ += "," + getd("srv_hl" + .@i) + "," + getd("srv_dh" + .@i) + "," + getd("srv_ds" + .@i);	// 0.3.35 marks (46-48, 0 = default)
 			.@out$ += (.@k ? ";" : "") + .@e$;
 		}
 		// Servants at home (put away, or not out): the companions Servant has looked after that are not out now.
@@ -510,6 +521,9 @@ L_DepartClear:
 		setd "srv_p" + .@i, 0;
 		setd "srv_m" + .@i, 0;
 		setd "srv_pe" + .@i, 0;	// 0.3.30
+		setd "srv_hl" + .@i, 0;	// 0.3.35
+		setd "srv_dh" + .@i, 0;
+		setd "srv_ds" + .@i, 0;
 		callsub L_Reply, .@req, "ok|";
 		end;
 	}
@@ -728,6 +742,9 @@ L_DepartClear:
 		setd "srv_p" + .@i, .@path;
 		setd "srv_m" + .@i, 0;
 		setd "srv_pe" + .@i, .@pe;	// 0.3.30: for good
+		setd "srv_hl" + .@i, 0;	// 0.3.35
+		setd "srv_dh" + .@i, 0;
+		setd "srv_ds" + .@i, 0;
 		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
 		if (getlook(LOOK_HAIR, .@cid) < 0) {
 			callsub L_Reply, .@req, "err|It was made, but it is not out. Summon it in the Companions window, then set its look here.";
@@ -1149,6 +1166,25 @@ L_DepartClear:
 		callsub L_UseQ, .@cid;
 		callsub L_Relist, .@cid;
 		callsub L_Reply, .@req, "ok|" + callsub(L_UGet, .@i);
+		end;
+	}
+
+	// ---- Marks (0.3.35) ---------------------------------------------------------------------------------------
+	// thr <cid> <heal %> <potion HP %> <potion SP %>  -> ok|<heal>,<hp>,<sp>   heal 10-95 (70), HP 40-95, SP 20-95
+	if (.@op$ == "thr") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		.@a = min(95, max(10, atoi(.@atcmd_parameters$[3])));
+		.@b = min(95, max(40, atoi(.@atcmd_parameters$[4])));
+		.@c = min(95, max(20, atoi(.@atcmd_parameters$[5])));
+		setd "srv_hl" + .@i, .@a;
+		setd "srv_dh" + .@i, .@b;
+		setd "srv_ds" + .@i, .@c;
+		callsub L_Reply, .@req, "ok|" + .@a + "," + .@b + "," + .@c;
 		end;
 	}
 
@@ -2115,6 +2151,7 @@ L_UseQ:
 		.@hl[.@q] = getvar(@skilllist_lv[.@q], .@cid);
 		.@hf[.@q] = getvar(@skilllist_flag[.@q], .@cid);
 	}
+	setarray .@kd$[0], "a", "s", "p";
 	for (.@c = 0; .@c < 3; .@c++) {
 		if (.@g$[.@c] == "-" || .@g$[.@c] == "")
 			continue;
@@ -2125,6 +2162,13 @@ L_UseQ:
 			deletearray .@f$;
 			explode(.@f$, .@ids$[.@q], ":");	// 0.3.5: "id:lv" = cast at that level (at most the level it has)
 			.@sid = atoi(.@f$[0]);
+			// 0.3.34: a skill picked before its kind was fixed (Signum Crucis in Party Buff ...) is left out
+			// until it is picked again in its own list (same rule as op use)
+			.@cs$ = getd("$@srv_cs_" + .@sid + "$");
+			if (.@cs$ == "")
+				continue;
+			if (charat(.@cs$, 0) != .@kd$[.@c] && !(.@c == 1 && charat(.@cs$, 0) == "p" && charat(.@cs$, 2) == "0"))
+				continue;
 			.@y = inarray(.@hi, .@sid);
 			if (.@y < 0)
 				continue;
@@ -2140,11 +2184,11 @@ L_UseQ:
 	return;
 
 // 0.3.4 Use tab: the Servant casts the skills you picked, in your order (L_UseQ). Every 0.5 s, the first that fits:
-//   1. Party Buff, skill by skill: someone of the party in its range without its status (a heal: below 70 % HP).
+//   1. Party Buff, skill by skill: someone of the party in its range without its status (a heal: below its Heal % HP, default 70).
 //      Order of the party: with Player Priority you, then this Servant, then the other Servants; without it this
 //      Servant, the other Servants, then you. A Self skill that reaches the party (Magnificat, Gloria, Angelus) is
 //      cast when someone within its area lacks the status. A ground one (Safety Wall) only on someone a monster is
-//      after; Sanctuary below 70 % HP, on that person's cell.
+//      after; Sanctuary below its Heal % HP, on that person's cell.
 //   2. Self Buff, skill by skill: it lacks the status.
 //   3. Attack, skill by skill: the nearest monster within its range that is after you or one of your Servants
 //      (its target, so it doesn't start fights); a Self attack (Magnum Break) when one is within its area; a ground
@@ -2158,6 +2202,10 @@ L_Cast:
 	.@aid = getarg(1);
 	if (getd("srv_u" + (.@cid - .base) + "$") == "")
 		return;
+	// 0.3.35: heal below this % HP (its Use tab; 0 = not set = 70)
+	.@hl = getd("srv_hl" + (.@cid - .base));
+	if (.@hl < 10 || .@hl > 95)
+		.@hl = 70;
 	.@md = getd("srv_m" + (.@cid - .base));	// 0.3.7: its mode
 	if (.@md == 4)
 		return;	// Nothing: it only follows
@@ -2260,7 +2308,13 @@ L_Cast:
 			deletearray .@w$;
 			explode(.@w$, .@cs$, ",");	// kind,shape,sc,range,area,wait,heal,sp per level
 			.@shape = atoi(.@w$[1]);
-			.@sc = atoi(.@w$[2]);
+			// 0.3.34: the status may differ per level ("sc1:sc2:..."; Shield Spell, Grenade Fragment): the one of
+			// the level it casts at (0 = that level gives none: never cast)
+			deletearray .@scl$;
+			explode(.@scl$, .@w$[2], ":");
+			.@x = min(.@lv, getarraysize(.@scl$)) - 1;
+			.@x = max(0, .@x);
+			.@sc = atoi(.@scl$[.@x]);
 			.@rng = max(1, atoi(.@w$[3]));
 			.@area = atoi(.@w$[4]);
 			.@wait = atoi(.@w$[5]);
@@ -2271,9 +2325,9 @@ L_Cast:
 			.@x = max(0, .@x);	// 0.3.11: && evaluates both sides too
 			if (.@sp < atoi(.@spl$[.@x]))
 				continue;	// not enough SP
-			if (.@c == 1) {	// self buff (0.3.8: also a party buff on one person, on itself; a heal below 70 % HP)
+			if (.@c == 1) {	// self buff (0.3.8: also a party buff on one person, on itself; a heal below .@hl % HP)
 				if (.@heal) {
-					if (readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) >= 70)
+					if (readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) >= .@hl)
 						continue;
 				} else if (.@sc <= 0 || getstatus(.@sc, 0, .@cid))
 					continue;
@@ -2295,7 +2349,7 @@ L_Cast:
 						if (!.@ok[.@m] || distance(.@sx, .@sy, .@mx[.@m], .@my[.@m]) > max(1, .@area))
 							continue;
 						if (.@heal) {
-							if (.@hp[.@m] < 70)
+							if (.@hp[.@m] < .@hl)
 								.@need = 1;
 						} else if (.@sc > 0 && !getstatus(.@sc, 0, .@mc[.@m]))
 							.@need = 1;
@@ -2313,7 +2367,7 @@ L_Cast:
 					if (!.@ok[.@m] || distance(.@sx, .@sy, .@mx[.@m], .@my[.@m]) > .@rng)
 						continue;
 					if (.@heal) {
-						if (.@hp[.@m] >= 70)
+						if (.@hp[.@m] >= .@hl)
 							continue;
 					} else if (.@sc <= 0 || getstatus(.@sc, 0, .@mc[.@m]))
 						continue;
@@ -2448,6 +2502,7 @@ L_Fast:
 		callsub L_Mode, @srv_c[.@k], @srv_a[.@k];
 		callsub L_Cast, @srv_c[.@k], @srv_a[.@k];
 		callsub L_PWatch, @srv_c[.@k], inarray(@srv_on, @srv_c[.@k]) < 0;	// 0.3.30 Persona
+		callsub L_Drink, @srv_c[.@k], @srv_a[.@k];	// 0.3.35
 	}
 	callsub L_KillShare;	// 0.3.11
 	deletearray @srv_on;
@@ -3122,6 +3177,45 @@ L_Look:
 // 0.3.30 Persona: watch one Servant (every 0.25 s from L_Fast) for its own events. L_PWatch <cid>, <just appeared 0|1>
 // @srv_ps_<cid> last look (s), @srv_pb_<cid>_<n> time left of buff .psc[n] (ms, -1 no timer, 0 none), @srv_plv_<cid> base level, @srv_plo_<cid> low HP said,
 // @srv_pi_<cid> next idle line (s), @srv_tt_<cid>_<event> its next line of that event (s), @srv_sb_<cid> its own buff cast (ms).
+// 0.3.35: potions at its own marks (Items tab: srv_dh<i> HP %, srv_ds<i> SP %; 0 = the game's). The game drinks
+// below 40 % HP / 20 % SP itself (population_engine.cpp pop_shell_drink, fixed numbers), so only marks above
+// those do anything here. One a second, HP first, from its bag (the game's potion lists, best first): delitem
+// then consumeitem runs the item's own script on it (itemheal: its VIT / INT bonuses).
+L_Drink:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@th = getd("srv_dh" + (.@cid - .base));
+	.@ts = getd("srv_ds" + (.@cid - .base));
+	if (.@th <= 40 && .@ts <= 20)
+		return;
+	.@now = gettimetick(0);
+	if (getd("@srv_dk_" + .@cid) - .@now > 0)
+		return;
+	.@hp = readparam(Hp, .@cid);
+	if (.@hp <= 0)
+		return;
+	.@id = 0;
+	if (.@th > 40 && .@hp * 100 / max(1, readparam(MaxHp, .@cid)) < .@th) {
+		for (.@q = 0; .@q < getarraysize(.dkh) && !.@id; .@q++) {
+			if (countitem(.dkh[.@q], .@aid) > 0)
+				.@id = .dkh[.@q];
+		}
+	}
+	if (!.@id && .@ts > 20 && readparam(Sp, .@cid) * 100 / max(1, readparam(MaxSp, .@cid)) < .@ts) {
+		for (.@q = 0; .@q < getarraysize(.dks) && !.@id; .@q++) {
+			if (countitem(.dks[.@q], .@aid) > 0)
+				.@id = .dks[.@q];
+		}
+	}
+	if (!.@id)
+		return;
+	setd "@srv_dk_" + .@cid, .@now + 1000;
+	delitem .@id, 1, .@aid;
+	consumeitem .@id, .@cid;
+	if (@srv_dbg)
+		dispbottom "[dbg] " + strcharinfo(0, .@cid) + ": drinks " + getitemname(.@id);
+	return;
+
 L_PWatch:
 	.@cid = getarg(0);
 	.@new = getarg(1);
@@ -3228,11 +3322,17 @@ L_Talk:
 	.@n = getarraysize(getd(.@arr$));
 	if (.@n < 1)
 		return 0;
-	// not the same line twice in a row
-	.@r = rand(.@n);
+	// not the same line twice in a row (0.3.35: no rand(1), see L_PEv)
+	.@r = 0;
+	if (.@n > 1)
+		.@r = rand(.@n);
 	.@lx = getd("@srv_lx_" + .@cid + "_" + .@ev) - 1;
-	if (.@n > 1 && .@r == .@lx)
-		.@r = (.@r + 1 + rand(.@n - 1)) % .@n;
+	if (.@n > 1 && .@r == .@lx) {
+		if (.@n > 2)
+			.@r = (.@r + 1 + rand(.@n - 1)) % .@n;
+		else
+			.@r = (.@r + 1) % .@n;
+	}
 	setd "@srv_lx_" + .@cid + "_" + .@ev, .@r + 1;
 	.@t$ = getd(.@arr$ + "[" + .@r + "]");
 	// {P}: what it calls you; {B}: Tsundere's "idiot"; {lv}: the level

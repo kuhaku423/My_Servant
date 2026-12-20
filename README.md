@@ -26,10 +26,10 @@ Open it with the **My Servant** button (drag it anywhere; it shows while you are
 - **Stats**: spend stat points (and trait points for 4th jobs) like your own. Green numbers are what gear, cards and buffs add.
 - **Status**: ATK, MATK, DEF, HIT, FLEE, CRIT, ASPD, 4th-job stats, cast and delay bonuses. **Reset Stats** / **Reset Skill** at the bottom: 200,000z each (press, then Confirm within 5 s).
 - **Skills**: one point pool like the game's skill window, tier by tier. **+** also raises the skills it needs first; **Apply** saves, **Undo** goes back. Right-click a skill for its description. Quest skills come free. A 2nd class and its High class share one tab, as in the game. If the game moved it on before a tier was full, that tier shows red numbers: **+1** buys a point for it (50,000z / 100,000z / 200,000z).
-- **Skills → Use**: the skills it casts, in your order: **Atk** (up to 10), **Slf** self buffs and **Pty** party buffs (up to 20 each), with the level to cast. **Player Priority**: party buffs go to you first. **Off** gives skill choice back to the game.
-- **Skills → Etc**: skills it knows from outside its own job, also from gear and cards (these can go in Use too). If your game has Skill Essence items, **Skill Essence** opens a small window: **Learn** a skill (Lv 1) or **Level up** one it learned (+1), each for 3 of that skill's Skill Essence from your bag, always succeeds, up to the skill's highest level (press, then Confirm within 5 s). Skills of its own job aren't listed (use its skill points). Reset Skill and Rebirth keep these skills. Not learnable: Steal, Snatcher, Mug, Vending, Buying Store, Change Cart, Warp Portal.
+- **Skills → Use**: the skills it casts, in your order: **Atk** (up to 10), **Slf** self buffs and **Pty** party buffs (up to 20 each), with the level to cast. **Player Priority**: party buffs go to you first. **Heal <** (Slf / Pty): its heal skills go on someone below this HP (default 70%). **Off** gives skill choice back to the game.
+- **Skills → Etc**: skills it knows from outside its own job, also from gear and cards (these can go in Use too).
 - **Gear / Shadow**: put your equipment, costumes and shadow gear on it, or hand pieces into its bag (20 pieces, weight 2000 + 30 × STR).
-- **Items**: 10 healing item slots and 10 ammo slots, filled from your bag. It drinks potions below 40% HP / 20% SP.
+- **Items**: 10 healing item slots and 10 ammo slots, filled from your bag. It drinks potions below 40% HP / 20% SP; raise these with **HP <** / **SP <** next to Healing Item (what it drinks: Red / Orange / Yellow / White Potion, Red / Yellow / White Slim Potion, Red / Yellow / White Herb; for SP Blue Potion, Grape Juice, Blue Herb).
 - **Look**: hair, hair colour, clothes colour and path. **Rebirth** (2nd job at 99/50): 1,275,000z.
 - **Rest** sends it home (everything kept). **Depart** deletes it for good: Cancel for 5 s, then Confirm for 5 s; what it wears and carries comes to your bag first. A Servant at home can depart too, unless it still holds gear you gave it (summon it and take the gear back first).
 - HP / SP / AP bars show under each Servant in the game.
@@ -57,9 +57,10 @@ The party's Stance in the Companions window (Free / Standard / Hold) still appli
 
 The EXP of every kill (yours or a Servant's) is shared evenly between you and your Servants on the map, whatever their level, when the party is only you and your companions.
 
+- A Servant in a 1st job gets half the base EXP and 2.2x the job EXP until job level 50, so its job level is full by base 40, when the game moves it to its 2nd job. A base 15 / job 31 Acolyte is normal.
+- Your own EXP gear and buffs count before the split, so they raise everyone's share. EXP bonuses on the Servant's own gear (per race / class / monster) don't apply to its share: the game hands it over without the monster. A Battle Manual on it does work.
+
 ## Good to know
 
 - A Servant doesn't steal (Steal, Snatcher and Mug are off) and only rides a dragon / Peco, or has a falcon, warg or Mado Gear, when it has the skill.
 - GM test commands (GM accounts only): `@sblvl <+/-n> {name}`, `@sjlvl <+/-n> {name}`, `@sjob <job> {name}`, `@sdebug`.
-
-Developer notes: DEV-NOTES.md.
