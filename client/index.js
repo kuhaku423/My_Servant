@@ -113,6 +113,45 @@ const ES_STYLE = `
 .ur .btn.sm { width: 74px; padding: 0; flex: none; }
 `;
 
+// 0.3.47 Servant Combat window
+const CB_STYLE = `
+.who { display: flex; gap: 6px; flex: none; height: 38px; }
+.wh { flex: 0 1 130px; min-width: 38px; height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 6px; border-radius: 10px; border: 1px solid #fff; background: rgba(255, 253, 250, .8); color: #6b6888; font-weight: 700; overflow: hidden; }
+.wh.on { flex-shrink: 0; background: linear-gradient(#d3defc, #b4c5f6); color: #4b5aa6; box-shadow: 0 2px 5px rgba(140, 130, 200, .30); }
+.wh img { width: 26px; height: 26px; flex: none; image-rendering: pixelated; } .wh span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs .tab.big { width: 96px; padding: 0; }
+.tabs .now { margin-left: auto; line-height: 26px; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tabs .now b { color: #4b5aa6; }
+.card { overflow: hidden; }
+.kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; flex: none; }
+.kd { height: 28px; border-radius: 9px; border: 1px solid #e4def6; background: #fff; color: #6b6888; font-weight: 800; } .kd span { color: var(--soft); font-weight: 700; font-size: 11px; margin-left: 6px; }
+.kd.on { border-color: #7aa6f0; background: linear-gradient(#eef3ff, #dfe8fd); color: #4b5aa6; }
+.two { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.6fr 1fr; gap: 8px; }
+.uc { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 9px; background: #faf8ff; border: 1px solid #eee9fa; padding: 4px; }
+.uh { height: 20px; flex: none; font-weight: 800; color: #4b5aa6; padding: 0 4px; white-space: nowrap; overflow: hidden; } .uh span { color: var(--soft); font-weight: 400; font-size: 11px; margin-left: 4px; }
+.ul, .mobs { scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; scrollbar-gutter: stable; }
+.ul { gap: 3px; }
+.ur { height: 34px; gap: 6px; padding: 0 6px; border-radius: 8px; font-size: 12px; color: var(--ink); text-align: left; }
+.ur img { width: 24px; height: 24px; } .ur .unm { font-weight: 700; } .ur .un { width: 16px; }
+.ur .ulv { width: 56px; font-size: 12px; } .ur .lvs { display: flex; align-items: center; flex: none; }
+.ur .pm.xs { width: 20px; height: 20px; border-radius: 10px; font-size: 11px; line-height: 18px; flex: none; }
+button.ur { width: 100%; } button.ur:not(:disabled):hover { border-color: #7aa6f0; background: #f2f7ff; } button.ur:disabled { opacity: .5; }
+button.ur .ulv { width: 38px; text-align: right; }
+.ul .empty { padding: 40px 16px; }
+.uf { height: 24px; flex: none; }
+.ck { height: 24px; border-radius: 12px; border: 1px solid #d8d3ee; background: #fff; color: var(--ink); font-weight: 700; padding: 0 10px; font-size: 11px; white-space: nowrap; }
+.ck.on { border-color: #7aa6f0; background: #f2f7ff; color: #4b5aa6; }
+.thr .pm.xs { width: 20px; height: 20px; border-radius: 10px; font-size: 11px; line-height: 18px; }
+.hh { display: flex; align-items: center; gap: 6px; height: 24px; flex: none; }
+.hh .gh { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hh .gh span { color: var(--soft); font-weight: 400; margin-left: 4px; }
+.mobs { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 26px; gap: 4px; align-content: start; padding: 4px; border-radius: 9px; background: #faf8ff; border: 1px solid #eee9fa; }
+.mobs .empty { grid-column: 1 / -1; }
+.mb { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 8px; border-radius: 8px; border: 1px solid #eee9fa; background: #fff; color: var(--ink); font-size: 12px; text-align: left; } .mb:hover { border-color: #7aa6f0; }
+.mb .bx { width: 14px; flex: none; color: #4b5aa6; } .mb .ml2 { width: 42px; flex: none; color: var(--soft); font-size: 11px; }
+.mb .mn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.mb .mv { flex: none; font-size: 9px; font-weight: 800; color: #fff; background: #d4617a; border-radius: 6px; padding: 1px 5px; } .mb .mc { width: 30px; flex: none; text-align: right; color: var(--soft); }
+.mb.off .mn { color: #b5b0cb; font-weight: 400; }
+`;
+
 const STYLE = `
 :host { font: 12px/1.35 "Segoe UI", Tahoma, Verdana, sans-serif; }
 * { box-sizing: border-box; }
@@ -134,7 +173,6 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 /* 0.3.9: Skills: the card stands still, the skill grid (or the Use lists) takes the rest and scrolls itself */
 .card.fill { overflow: hidden; }
 .card.fill .skgrid { flex: 1; min-height: 0; height: auto; }
-.card.fill .usegrid { flex: 1; min-height: 0; height: auto; }
 .pv { width: 120px; height: 150px; flex: none; border-radius: 10px; background: radial-gradient(circle at 50% 80%, #fff 0%, #ece8fb 70%); border: 1px solid #e4def6; }
 .info { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow: hidden; }
 .info .nm { font-size: 15px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -225,9 +263,7 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .mode { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); gap: 4px; align-items: center; flex: none; height: 24px; padding: 0 2px; }
 /* 0.3.15 (Sensei): no scrollbars anywhere in the window (the mouse wheel still scrolls); Rest / Depart after + New */
 * { scrollbar-width: none; } *::-webkit-scrollbar { width: 0; height: 0; display: none; }
-.up { overflow-x: hidden; }
 .skgrid { scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; }   /* 0.3.18 (Sensei): a thin bar on the skill tree only */
-.uc > .ul { scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; scrollbar-gutter: stable; }   /* 0.3.40 (Sensei): the in-use list scrolls past row 8 (up to 20), thin bar like the skill tree */
 .tabs .btn { height: 26px; padding: 0 10px; font-size: 12px; flex: none; }
 .btn.bad, .btn.bad:disabled { color: #fff; }
 .mode .ml { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); } .mode .ml b { color: #4b5aa6; } .mode .bad { color: var(--bad); }
@@ -260,16 +296,6 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .amt { width: 62px; height: 26px; padding: 0 6px; border-radius: 13px; border: 1px solid #d8d3ee; background: #fff; color: var(--ink); outline: none; text-align: center; font-weight: 700; }
 .jt.jx { width: 42px; font-size: 11px; font-weight: 800; color: #6b6888; justify-content: center; padding: 0; }
 .jt.jx.on { color: #4b5aa6; }
-/* 0.3.5 Use tab: icon tabs (Attack / Self Buff / Party Buff) on the left, the skills in use, the skills it has */
-.usegrid { display: grid; grid-template-columns: 40px 1fr 132px; grid-template-rows: 1fr 26px; gap: 4px 6px; height: 374px; flex: none; }
-.uts { display: flex; flex-direction: column; gap: 4px; }
-.uts .jt img { width: 25px; height: 25px; }
-.uts .jt.vt { width: 36px; height: auto; padding: 5px 0 3px; gap: 2px; }
-.uts .jt.vt .vl { display: flex; flex-direction: column; align-items: center; font-weight: 800; font-size: 12px; line-height: 13px; color: #6b6888; }
-.uts .jt.vt.on .vl { color: #4b5aa6; }
-.uc { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 8px; background: #faf8ff; border: 1px solid #eee9fa; padding: 3px; }
-.uh { height: 18px; flex: none; font-weight: 800; color: #4b5aa6; font-size: 11px; display: flex; justify-content: space-between; align-items: center; padding: 0 2px; }
-.uh .cnt { font-weight: 700; color: var(--soft); font-size: 10px; }
 .ul { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; }
 .ur { height: 26px; flex: none; display: flex; align-items: center; gap: 3px; border-radius: 6px; background: #fff; border: 1px solid #ebe6f8; padding: 0 3px; font-size: 11px; user-select: none; }
 .ur.off { opacity: .45; }
@@ -277,30 +303,13 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .ur .un { width: 14px; flex: none; text-align: right; color: var(--soft); font-weight: 800; }
 .ur .unm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ur .ulv { width: 34px; flex: none; text-align: center; font-weight: 800; color: #4b5aa6; font-size: 10px; white-space: nowrap; }
-.up { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 28px); grid-auto-rows: 28px; gap: 3px; align-content: start; }
-.ui { position: relative; width: 28px; height: 28px; padding: 0; border-radius: 6px; border: 1px solid #ebe6f8; background: #fff; display: flex; align-items: center; justify-content: center; }
-.ui img { width: 22px; height: 22px; image-rendering: pixelated; }
-.ui .am { position: absolute; right: 1px; bottom: -1px; font-size: 9px; font-weight: 800; color: #4b5aa6; text-shadow: 0 0 2px #fff, 0 0 2px #fff; }
-.ui:disabled { opacity: .4; }
-.uf { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; }
+.uf { display: flex; align-items: center; gap: 8px; }
 .uf .hint { flex: 1; }
 .thr { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .thr b { min-width: 26px; text-align: center; }
 .thrs { float: right; display: inline-flex; gap: 10px; margin-right: 10px; }
-.ck { height: 24px; border-radius: 12px; border: 1px solid #d8d3ee; background: #fff; color: var(--ink); font-weight: 700; padding: 0 10px; font-size: 11px; }
-.ck.on { border-color: #7aa6f0; background: #f2f7ff; color: #4b5aa6; }
 .btn.sm { height: 24px; padding: 0 12px; font-size: 11px; }
 .btn.rs { width: 92px; padding: 0; flex: none; }   /* 0.3.44: Reset Stats / Reset Skill keep their place as Confirm */
-/* 0.3.46 Hunt page */
-.hh { display: flex; align-items: center; gap: 6px; height: 24px; flex: none; }
-.hh .gh { flex: 1; min-width: 0; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .hh .gh span { color: var(--soft); font-weight: 400; }
-.mobs { height: 222px; flex: none; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #cfc8ee transparent; scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 3px; padding: 4px; border-radius: 9px; background: #faf8ff; border: 1px solid #eee9fa; }
-.mb { display: flex; align-items: center; gap: 8px; height: 24px; flex: none; padding: 0 8px; border-radius: 8px; border: 1px solid #eee9fa; background: #fff; color: var(--ink); font-size: 12px; text-align: left; }
-.mb .bx { width: 14px; flex: none; color: #4b5aa6; } .mb .ml2 { width: 42px; flex: none; color: var(--soft); font-size: 11px; }
-.mb .mn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
-.mb .mv { flex: none; font-size: 9px; font-weight: 800; color: #fff; background: #d4617a; border-radius: 6px; padding: 1px 5px; } .mb .mc { width: 34px; flex: none; text-align: right; color: var(--soft); }
-.mb.off .mn { color: #b5b0cb; font-weight: 400; }
-.fly { display: flex; align-items: center; gap: 10px; height: 24px; flex: none; }
 .jt.miss .jp { color: var(--bad); font-weight: 800; }
 @container style(--ro-game-cursor: on) { * { cursor: none !important; } }
 `;
@@ -343,7 +352,6 @@ export default function init(parameters, api) {
     let stat = null;        // { cid, v: [numbers] } (Status tab), or { cid, err: true }
     let amount = '';        // Items tab: how many to move (empty = the whole stack)
     let xp = { mode: 0, gap: 0 };   // 0.3.45: EXP, all Servants: 0 Servant splits it, 1 the game's party share; gap: levels too far apart for it
-    let hunt = null;        // 0.3.46 Hunt page: { map, mobs: [{ id, n, lv, mvp, on, name }], err }
     let resetAsk = null;
     let rbAsk = null;
     const skTop = () => { for (const k of [...scrolls.keys()]) if (k.startsWith('skgrid:')) scrolls.delete(k); };   // 0.3.18: the tree opens at its top
@@ -442,27 +450,6 @@ export default function init(parameters, api) {
     const xpRow = () => `<div class="row"><label class="l"${xp.mode && xp.gap ? ' style="color:var(--bad)"' : ''}>${xp.mode && xp.gap ? 'EXP: off, gap' : 'EXP'}</label><span class="seg pe">${[[0, 'Even', 'Kill EXP is split evenly between you and your Servants, whatever their level'],
         [1, 'Party share', 'The game\'s own party share: everyone\'s own gear EXP bonus counts, and only while you and your Servants are within 15 levels of each other. Further apart, each keeps the EXP of its own kills']]
         .map(([v, n, tip]) => `<button data-act="xp" data-v="${v}" class="${xp.mode === v ? 'on' : ''}" title="${esc(tip)}"${busy ? ' disabled' : ''}>${n}</button>`).join('')}<button data-act="hud" class="${hud.on ? 'on' : ''}" title="A small panel on the screen with your Servants' HP and SP. Drag it where you like; click a Servant in it to open its page">HP panel</button></span></div>`;
-    // 0.3.46 Hunt page: the monsters on this map (ticked = attacked; one list for all Servants) and flying away (this Servant, Roam)
-    function huntHtml(s) {
-        const m = hunt && !hunt.err ? hunt.mobs : [];
-        const rows = m.map(x => `<button class="mb${x.on ? '' : ' off'}" data-act="mob" data-v="${x.id}"${busy ? ' disabled' : ''} title="${x.on ? 'Attacked. Click: leave it alone' : 'Left alone, unless it is after you or your party. Click: attack it'}"><span class="bx">${x.on ? '☑' : '☐'}</span><span class="ml2">Lv ${x.lv}</span><span class="mn">${esc(x.name)}</span>${x.mvp ? '<span class="mv">MVP</span>' : ''}<span class="mc">${x.n}</span></button>`).join('');
-        const none = hunt?.err ? 'The server did not answer.' : hunt ? 'No monsters on this map.' : 'Loading…';
-        return `<div class="hh"><div class="gh">Attack <span>${hunt?.map ? esc(hunt.map) + ' · ' : ''}all your Servants</span></div><button class="btn sm" data-act="mall" data-v="1"${busy || !m.length ? ' disabled' : ''}>All</button><button class="btn sm" data-act="mall" data-v="0"${busy || !m.length ? ' disabled' : ''}>None</button></div>
-            <div class="mobs" data-scroll="mobs">${rows || `<div class="empty">${none}</div>`}</div>
-            <div class="hh"><div class="gh">Fly away <span>${esc(s.name)}, only in Roam mode${s.mode === 2 ? '' : ' (not now)'}</span></div></div>
-            <div class="fly"><button class="ck${s.fm ? ' on' : ''}" data-act="flym"${busy ? ' disabled' : ''} title="A random warp on this map as soon as an MVP is within 12 cells. No item needed">${s.fm ? '☑' : '☐'} MVP is near</button>
-                <button class="ck${s.fh ? ' on' : ''}" data-act="flyh"${busy ? ' disabled' : ''} title="A random warp on this map when its own HP is below this and a monster is on it. No item needed">${s.fh ? '☑' : '☐'} Its HP is low</button>
-                <span class="thr">&lt; <button class="pm xs" data-act="flyn" data-d="-5"${s.fh > 10 && !busy ? '' : ' disabled'}>−</button><b>${s.fh || flyHp}%</b><button class="pm xs" data-act="flyn" data-d="5"${s.fh && s.fh < 90 && !busy ? '' : ' disabled'}>+</button></span></div>`;
-    }
-    let flyHp = 30;
-    async function loadHunt(cmd = 'mobs') {
-        try {
-            const r = await ask(cmd);
-            if (!r.ok) { hunt = { err: true, mobs: [] }; return; }
-            const i = r.rest.indexOf('|');
-            hunt = { map: r.rest.slice(0, i).replace(/\.gat$/, ''), mobs: r.rest.slice(i + 1).split(';').filter(Boolean).map(e => { const f = e.split(','); return { id: +f[0], n: +f[1], lv: +f[2], mvp: +f[3], on: +f[4], name: f[5] || '' }; }).sort((a, b) => a.lv - b.lv || a.id - b.id) };
-        } catch { hunt = { err: true, mobs: [] }; }
-    }
     function render() {
         const tabs = list.map(s => `<button class="tab${tab === s.cid ? ' on' : ''}" data-act="tab" data-v="${s.cid}">${esc(s.name)}</button>`).join('')
             + home.map(h => `<button class="tab home${tab === h.cid ? ' on' : ''}" data-act="tab" data-v="${h.cid}" title="At home">${esc(h.name)}</button>`).join('')
@@ -507,7 +494,7 @@ export default function init(parameters, api) {
         } else {
             const nb = Math.min(100, s.bexp / 10), nj = Math.min(100, s.jexp / 10);
             card = `<div class="top"><div class="pvslot"></div><div class="info">
-                    <div class="nm"><span class="nmt">${esc(s.name)}</span>${s.job >= 7 && s.job <= 22 && s.blv >= 99 && s.jlv >= 50 ? `<button class="btn bad${rbAsk && rbAsk.cid === s.cid && rbAsk.until > Date.now() ? ' sure' : ''}" data-act="rebirth" style="height:26px;width:66px;flex:none;padding:0" title="High 1st job (High Swordsman, High Mage ...) at level 1/1, stats and skills start over: 1,275,000z"${busy ? ' disabled' : ''}>${rbAsk && rbAsk.cid === s.cid && rbAsk.until > Date.now() ? 'Sure?' : 'Rebirth'}</button>` : ''}<button class="tab lk${sub === 'look' ? ' on' : ''}" data-act="sub" data-v="look">Look</button><button class="tab lk${sub === 'hunt' ? ' on' : ''}" data-act="sub" data-v="hunt" title="Which monsters your Servants attack, and when a roaming one flies away">Hunt</button></div>
+                    <div class="nm"><span class="nmt">${esc(s.name)}</span>${s.job >= 7 && s.job <= 22 && s.blv >= 99 && s.jlv >= 50 ? `<button class="btn bad${rbAsk && rbAsk.cid === s.cid && rbAsk.until > Date.now() ? ' sure' : ''}" data-act="rebirth" style="height:26px;width:66px;flex:none;padding:0" title="High 1st job (High Swordsman, High Mage ...) at level 1/1, stats and skills start over: 1,275,000z"${busy ? ' disabled' : ''}>${rbAsk && rbAsk.cid === s.cid && rbAsk.until > Date.now() ? 'Sure?' : 'Rebirth'}</button>` : ''}<button class="tab lk${sub === 'look' ? ' on' : ''}" data-act="sub" data-v="look">Look</button><button class="tab lk" data-act="combat" title="Servant Combat: the skills it uses, the monsters it attacks, when it flies away">Combat</button></div>
                     <div class="jb" title="${s.path ? 'Path: ' + esc(pathName(s.path)) : 'No path: the game picks its branches at random (set one in Look)'}">${esc(JOB_NAME.get(s.job) || 'Job ' + s.job)} · ${s.sex ? 'Male' : 'Female'} · ${s.path ? `Path: ${esc(pathName(s.path))}` : 'No path'}</div>
                     <div class="barw"><span class="bl">Base Lv ${s.blv}</span><span class="b"><i style="width:${nb}%"></i></span><span class="bp">${nb.toFixed(1)}%</span></div>
                     <div class="barw"><span class="bl">Job Lv ${s.jlv}</span><span class="b"><i style="width:${nj}%"></i></span><span class="bp">${nj.toFixed(1)}%</span></div>
@@ -576,10 +563,6 @@ export default function init(parameters, api) {
             } else if (sub === 'items') {
                 card += itemsHtml(s);
                 foot = `<label class="hint" title="How many to move with a drag or double-click; empty = the whole stack">Amount</label><input class="amt" data-in="amt" value="${esc(amount)}" placeholder="all"><button class="btn" data-act="iload"${busy ? ' disabled' : ''}>Refresh</button>`;
-            } else if (sub === 'hunt') {
-                if (!hunt && !busy) { busy = true; loadHunt().then(() => { busy = false; render(); }); }
-                card += huntHtml(s);
-                foot = `<button class="btn" data-act="hload"${busy ? ' disabled' : ''}>Refresh</button>`;
             } else {
                 if (!lookEdit || lookEdit.cid !== s.cid) lookEdit = { cid: s.cid, hair: s.hair, hc: s.hc, cc: s.cc };
                 const changed = lookEdit.hair !== s.hair || lookEdit.hc !== s.hc || lookEdit.cc !== s.cc;
@@ -632,7 +615,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
     const cnt = (n, max) => `<span class="cnt${n >= max ? ' full' : ''}">${n} / ${max}</span>`;
     // 0.3.35 marks (Sensei / tester): label < − v% +   (k: hl heal skills, dh potion HP, ds potion SP)
     const THR = { hl: [10, 95], dh: [40, 95], ds: [20, 95] };
-    const thrHtml = (s, k, label, tip) => `<span class="thr" title="${tip}">${label} &lt; <button class="pm xs" data-act="thr" data-v="${k}" data-d="-5"${s[k] > THR[k][0] && !busy ? '' : ' disabled'}>−</button><b>${s[k]}%</b><button class="pm xs" data-act="thr" data-v="${k}" data-d="5"${s[k] < THR[k][1] && !busy ? '' : ' disabled'}>+</button></span>`;
+    const thrHtml = (s, k, label, tip, busy_ = busy) => `<span class="thr" title="${tip}">${label} &lt; <button class="pm xs" data-act="thr" data-v="${k}" data-d="-5"${s[k] > THR[k][0] && !busy_ ? '' : ' disabled'}>−</button><b>${s[k]}%</b><button class="pm xs" data-act="thr" data-v="${k}" data-d="5"${s[k] < THR[k][1] && !busy_ ? '' : ' disabled'}>+</button></span>`;
     // a fixed row of slots: the boxes, then empty ones up to the count
     const slotsHtml = (boxes, max, drop) => `<div class="slots" data-drop="${drop}">${boxes.join('')}${'<div class="ib free"></div>'.repeat(Math.max(0, max - boxes.length))}</div>`;
     async function loadGear(cid) {
@@ -860,25 +843,29 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         const fits = k => ([i]) => { const v = SKD?.s?.[i]?.[3]; return v === undefined || v === k || (v === 'q' && (k === 's' || k === 'p')); };
         return { set: !!t, a: ids(f[0]).filter(fits('a')), s: ids(f[1]).filter(fits('s')), p: ids(f[2]).filter(fits('p')), pf: t ? f[3] === '1' : true };
     };
-    // 0.3.9: side tabs in letters, like the Inventory's; 0.3.11: 3 letters (Party was cut off), Self / Party up to 20
-    const USE_COLS = [['a', 'Attack', 'Atk'], ['s', 'Self Buff', 'Slf'], ['p', 'Party Buff', 'Pty']];
+    const USE_COLS = [['a', 'Attack'], ['s', 'Self Buff'], ['p', 'Party Buff']];
     const USE_MAX = { a: 10, s: 20, p: 20 };
     const parseBuild = t => new Map((t && t !== '-' ? t.split(',') : []).map(x => x.split(':').map(Number)).filter(([i, l]) => i > 0 && l > 0));
+    // op skinfo: "<build>|<points per tier>|<etc>|<use lists>|<Skill Essence items exist>"
+    function parseSkinfo(s, rest) {
+        const [b = '', p = '', et = '', u = '', ev = ''] = rest.split('|');
+        const build = parseBuild(b);
+        for (const id of [...build.keys()]) if (skTier(s.job, id) < 0 || isQ(id)) build.delete(id);   // 0.3.14: skills of a job it had before
+        return { build, pts: p.split(',').map(Number).map(v => v || 0), managed: b !== '', etc: parseBuild(et), use: parseUse(u), eid: ev === '1' };
+    }
     async function loadSkills(s) {
         const d = await skData();
         if (!d) { say('skills.json is missing from the mod.', 'err'); return; }
         try {
             const r = await ask(`skinfo ${s.cid}`);
             if (!r.ok) { say(r.rest, 'err'); return; }
-            const [b = '', p = '', et = '', u = '', ev = ''] = r.rest.split('|');
-            const build = parseBuild(b), pts = p.split(',').map(Number).map(v => v || 0);
-            for (const id of [...build.keys()]) if (skTier(s.job, id) < 0 || isQ(id)) build.delete(id);   // 0.3.14: skills of a job it had before
+            const { build, pts, managed, etc, eid } = parseSkinfo(s, r.rest);
             const keepTier = sk && sk.cid === s.cid ? sk.tier : Math.max(0, tiersOf(s.job).length - 1);
-            const same = sk && sk.cid === s.cid, view = same ? sk.view : 'use';   // 0.3.11 (Sensei): Skills opens on Use
+            const same = sk && sk.cid === s.cid, view = same ? sk.view : 'tree';   // 0.3.47: the Use lists are in Servant Combat
             // the same Servant and job: what you were changing stays (a job level up only adds points)
             const edit = same && sk.job === s.job && skChanged() ? new Map([...sk.edit].filter(([id]) => skTier(s.job, id) >= 0)) : new Map(build);
-            sk = { cid: s.cid, job: s.job, jlv: s.jlv, build, edit, pts, managed: b !== '', tier: Math.min(keepTier, Math.max(0, tiersOf(s.job).length - 1)),
-                view, useTab: same ? sk.useTab : 'a', etc: parseBuild(et), use: parseUse(u), eid: ev === '1' };   // 0.3.28 eid: Skill Essence items exist
+            sk = { cid: s.cid, job: s.job, jlv: s.jlv, build, edit, pts, managed, tier: Math.min(keepTier, Math.max(0, tiersOf(s.job).length - 1)),
+                view, etc, eid };
         } catch { say('The server did not answer.', 'err'); }
     }
     // 0.3.25 (Sensei): right after a job change the server takes the old job's skills away within ~2 s; a list loaded
@@ -909,8 +896,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         let below = 0, need = 0;
         const open = tiers.map((t, i) => { const o = below >= need; below += sp[i]; need += sk.pts[i] || 0; return o; });
         const missOf = i => i < tiers.length - 1 ? Math.max(0, tiers[i][2] - 1 - (sk.pts[i] || 0)) : 0;
-        const tabs = `<button class="jt jx${sk.view === 'use' ? ' on' : ''}" data-act="skview" data-v="use" title="The skills it uses, in order">Use</button>`
-            + tiers.map((t, i) => `<button class="jt${sk.view === 'tree' && i === sk.tier ? ' on' : ''}${open[i] ? '' : ' shut'}${missOf(i) ? ' miss' : ''}" data-act="sktier" data-v="${i}" title="${esc(t[0].replace(/_/g, ' '))}: ${sp[i]} / ${sk.pts[i] || 0}${missOf(i) ? ` (${missOf(i)} points short: +1 buys them)` : ''}">${t[1] ? `<img src="${esc(here(`./assets/job/${t[1]}.png`))}" alt="">` : esc(t[0].slice(0, 2))}<span class="jp">${sp[i]}/${sk.pts[i] || 0}</span></button>`).join('')
+        const tabs = tiers.map((t, i) => `<button class="jt${sk.view === 'tree' && i === sk.tier ? ' on' : ''}${open[i] ? '' : ' shut'}${missOf(i) ? ' miss' : ''}" data-act="sktier" data-v="${i}" title="${esc(t[0].replace(/_/g, ' '))}: ${sp[i]} / ${sk.pts[i] || 0}${missOf(i) ? ` (${missOf(i)} points short: +1 buys them)` : ''}">${t[1] ? `<img src="${esc(here(`./assets/job/${t[1]}.png`))}" alt="">` : esc(t[0].slice(0, 2))}<span class="jp">${sp[i]}/${sk.pts[i] || 0}</span></button>`).join('')
             + `<button class="jt jx${sk.view === 'etc' ? ' on' : ''}" data-act="skview" data-v="etc" title="Skills from outside its job, gear and cards">Etc</button>`;   // 0.3.29 (Sensei): always (gear gives skills too)
         // where the game's own Skill Tree window puts each skill: cell = row * 7 + column (tools/gen_treeview.py)
         const at = tiers[sk.tier][4] || {};
@@ -933,14 +919,13 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             : 'This tier is full';
         const buy = `<button class="btn buy${sure ? ' bad' : ''}" data-act="skbuy"${miss > 0 && !busy && sk.view === 'tree' ? '' : ' disabled'} title="${sk.view !== 'tree' ? 'Pick a job icon' : miss > 0 ? `Buy 1 point for this tier: ${price.toLocaleString()}z (${miss} short)` : why}">${sure ? 'Sure?' : '+1'}</button>`;
         const bar = `<div class="skbar"><div class="jts">${tabs}</div>${buy}<span class="spt" title="Skill points left">${left}</span></div>`;
-        if (sk.view === 'use') return bar + useHtml(s);
         if (sk.view === 'etc') return bar + etcHtml(s);
         return `${bar}
             <div class="skgrid" data-scroll="skgrid:${s.cid}:${sk.tier}">${cells}</div>
             ${sk.managed ? '' : '<div class="hint">Not set yet: it still has every skill of its job. Apply a build to choose.</div>'}`;
     }
     // skills it has with a level: its build (every skill of its tree while the build is not set) + Skill Etc
-    function skHas() {
+    function skHas(sk) {
         const m = new Map();
         if (sk.managed) { for (const [id, lv] of sk.build) m.set(id, lv); for (const t of tiersOf(sk.job)) for (const e of t[3]) if (isQ(e[0])) m.set(e[0], e[1]); }
         else for (const t of tiersOf(sk.job)) for (const e of t[3]) m.set(e[0], e[1]);
@@ -948,25 +933,6 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         return m;
     }
     const skName = id => SKD?.s?.[id]?.[1] || `Skill ${id}`;
-    // Use (0.3.5): an icon tab per list (sword Attack, book Self Buff, cross Party Buff); left: the skills it uses, in
-    // order (top first) with the level to cast; right: the skills of that kind it has (click: add). Every click is saved.
-    function useHtml(s) {
-        const has = skHas(), u = sk.use, k = sk.useTab || 'a', [, title] = USE_COLS.find(c => c[0] === k), picked = u[k];
-        const tabs = USE_COLS.map(([c, t, w]) => `<button class="jt vt${c === k ? ' on' : ''}" data-act="usetab" data-v="${c}" title="${t}"><span class="vl">${[...w].map(ch => `<span>${ch}</span>`).join('')}</span><span class="jp">${u[c].length}/${USE_MAX[c]}</span></button>`).join('');
-        const rows = picked.map(([id, lv], n) => {
-            const h = has.get(id) || 0, at = lv > 0 ? Math.min(lv, h) : h;
-            return `<div class="ur${h ? '' : ' off'}" data-skinfo="${id}" title="${esc(skName(id))}${h ? '' : ' (it doesn\'t have it)'}"><span class="un">${n + 1}</span><img data-sk="${id}" alt=""><span class="unm">${esc(skName(id))}</span>`
-                + `<button class="pm xs" data-act="uselv" data-v="${n}" data-d="-1"${at > 1 && !busy ? '' : ' disabled'}>−</button><span class="ulv" title="Level it casts">Lv ${at}</span><button class="pm xs" data-act="uselv" data-v="${n}" data-d="1"${at < h && !busy ? '' : ' disabled'}>+</button>`
-                + `<button class="pm xs" data-act="useup" data-v="${n}"${n && !busy ? '' : ' disabled'}>▲</button><button class="pm xs" data-act="usedel" data-v="${n}"${busy ? ' disabled' : ''}>✕</button></div>`;
-        }).join('');
-        const kindOk = id => { const v = SKD?.s?.[id]?.[3]; return v === k || (v === 'q' && (k === 's' || k === 'p')); };   // 0.3.8: one-person party buffs also in Self Buff
-        const pool = [...has.keys()].filter(id => id !== 50 && id !== 210 && id !== 211 && kindOk(id) && !picked.some(([x]) => x === id)).sort((x, y) => x - y)
-            .map(id => `<button class="ui" data-act="useadd" data-v="${id}" data-skinfo="${id}" title="${esc(skName(id))} Lv ${has.get(id)}"${picked.length < USE_MAX[k] && !busy ? '' : ' disabled'}><img data-sk="${id}" alt=""><span class="am">${has.get(id)}</span></button>`).join('');
-        return `<div class="usegrid"><div class="uts">${tabs}</div>
-            <div class="uc"><div class="uh">${title}<span class="cnt">${picked.length}/${USE_MAX[k]}</span></div><div class="ul" data-scroll="ul:${s.cid}:${k}">${rows}</div></div>
-            <div class="uc"><div class="uh">Skills</div><div class="up" data-scroll="up:${s.cid}:${k}">${pool}</div></div>
-            <div class="uf"><button class="ck${u.pf ? ' on' : ''}" data-act="usepf"${busy ? ' disabled' : ''} title="Party buffs go to you first">${u.pf ? '☑' : '☐'} Player Priority</button>${k !== 'a' ? thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP') + `<button class="ck${s.nt ? ' on' : ''}" data-act="usent"${busy ? ' disabled' : ''} title="It casts no buffs from its Self and Party lists while in a town. It still heals">${s.nt ? '☑' : '☐'} No town buffs</button>` : `<button class="ck${s.so ? ' on' : ''}" data-act="useso"${busy ? ' disabled' : ''} title="No plain attacks: it only casts its Attack skills, and walks up to a monster to reach it. Out of SP it just stands. Needs at least one Attack skill; not in Support / Nothing">${s.so ? '☑' : '☐'} Skills only</button><button class="ck${s.bd ? ' on' : ''}" data-act="usebd"${busy ? ' disabled' : ''} title="Of its Attack skills ready now, it casts the one whose element hits the monster hardest (more monsters in a splash count more). A tie goes to the one higher in the list. It never casts one the monster is immune to. Off: the list order only">${s.bd ? '☑' : '☐'} Best damage</button>`}<span class="hint">${u.set || k !== 'a' ? '' : 'Off: the game picks its skills'}</span><button class="btn sm" data-act="useoff"${u.set && !busy ? '' : ' disabled'} title="Back to the game's own skill choice">Off</button></div></div>`;
-    }
     // Skill Etc (0.3.4): skills it knows from outside its job's tree
     function etcHtml(s) {
         const cells = [...sk.etc].sort((a, b) => a[0] - b[0]).map(([id, lv]) => `<div class="sc" data-skinfo="${id}" title="${esc(skName(id))}"><img data-sk="${id}" alt=""><div class="sl"><span class="lv">${lv}</span></div></div>`).join('');
@@ -985,16 +951,6 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         if (cur) out.push(cur);
         return out;
     };
-    // one list per command: use <cid> <a|s|p> <player first> <words of the list ...>
-    async function sendUse(s, k, list, pf) {
-        const words = list.length ? pieces(list.map(([i, v]) => v > 0 ? `${i}:${v}` : `${i}`)).join(' ') : '-';
-        busy = true; render();
-        try {
-            const r = await ask(`use ${s.cid} ${k} ${pf ? 1 : 0} ${words}`);
-            if (r.ok) { sk.use = parseUse(r.rest); say(''); } else say(r.rest, 'err');
-        } catch { say('The server did not answer.', 'err'); }
-        busy = false; render();
-    }
     // 0.3.20 (Sensei): skill info floats over the game (on the page, not in the window), so it can go past the window's edge
     let skTip = null;
     const hideSkTip = () => { if (skTip) skTip.style.display = 'none'; };
@@ -1100,8 +1056,181 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         } catch { esSay('The server did not answer.', 'err'); }
         await esLoad(s.cid);
         esBusy = false; esRender();
-        // the main window's Skills (Etc / Use) show it too
+        cbStale(s.cid);
+        // the main window's Skills (Etc) show it too
         if (sk && sk.cid === s.cid && !busy) { busy = true; await loadSkills(s); busy = false; render(); }
+    }
+
+    // ---- Servant Combat (0.3.47, Sensei) -----------------------------------------------------------------------------------
+    // Its own window, opened with Combat on a Servant's page: pick the Servant at the top; Use = the skills it casts
+    // (Attack / Self Buff / Party Buff, in order, with the level), Hunt = the monsters it attacks (each Servant its own
+    // ticks) and flying away. Every click is saved at once. It has its own copy of the Servant's skills (cb.sk).
+    const CB_W = 680, CB_H = 560;
+    let cwin = null, croot = null, cbHtml = '', flyHp = 30;
+    const cb = { cid: 0, tab: 'use', kind: 'a', sk: null, tried: '', hunt: null, busy: false, msg: '', msgKind: '' };   // hunt: { cid, map, mobs: [{ id, n, lv, mvp, on, name }], err }
+    const cbSel = () => list.find(s => s.cid === cb.cid);
+    const cbSay = (m, kind = '') => { cb.msg = m; cb.msgKind = kind; };
+    const cbKey = s => `${s.cid}:${s.job}:${s.jlv}`;
+    // its skills may have changed: asked again at the next drawing (what is shown stays until the answer is here)
+    function cbStale(cid) { if (cid === cb.cid) { cb.tried = ''; cbRender(); } }
+    function cbWin() {
+        if (cwin) return;
+        cwin = api.ui.window({ id: `servant-combat-${CB_W}x${CB_H}`, title: 'Servant Combat', width: CB_W, height: CB_H, resizable: false });
+        const b = cwin.body;
+        b.style.padding = '0';
+        const fr = b.getRootNode();
+        if (fr !== document && fr.append) { const st = document.createElement('style'); st.textContent = FRAME_STYLE; fr.append(st); }
+        b.innerHTML = `<style>${STYLE}${CB_STYLE}</style><div class="root"></div>`;
+        croot = b.querySelector('.root');
+        croot.addEventListener('click', ev => { const e = ev.target.closest?.('[data-act]'); if (e && !e.disabled) cbClick(e.dataset.act, e.dataset); });
+        croot.addEventListener('mousedown', ev => { if (ev.target.closest?.('button[data-act]')) ev.preventDefault(); });
+        croot.addEventListener('contextmenu', ev => { const e = ev.target.closest?.('[data-skinfo]'); if (e) { ev.preventDefault(); showSkillInfo(+e.dataset.skinfo, ev.clientX, ev.clientY); } });
+        croot.addEventListener('scroll', ev => { const k = ev.target?.dataset?.scroll; if (k) scrolls.set(k, [ev.target.scrollTop, ev.target.scrollLeft]); }, true);
+        cwin.onClose?.(hideSkTip);
+    }
+    function cbOpen(cid) {
+        cbWin();
+        cwin.show();
+        cbPick(cid);
+        clearInterval(poll);
+        poll = setInterval(refresh, 3000);
+    }
+    function cbPick(cid) { cb.cid = cid; cb.tried = ''; cb.hunt = null; cbSay(''); cbRender(); }
+    async function cbLoadSkills(s) {
+        cb.tried = cbKey(s);
+        if (!await skData()) { cbSay('skills.json is missing from the mod.', 'err'); return; }
+        try {
+            const r = await ask(`skinfo ${s.cid}`);
+            if (!r.ok) { cbSay(r.rest, 'err'); return; }
+            // a job change: the server takes the old job's skills away within ~2 s, so once more after that (as in Skills)
+            if (cb.sk && cb.sk.cid === s.cid && cb.sk.job !== s.job) setTimeout(() => cbStale(s.cid), 3000);
+            cb.sk = { cid: s.cid, job: s.job, ...parseSkinfo(s, r.rest) };
+        } catch { cbSay('The server did not answer.', 'err'); }
+    }
+    async function cbLoadHunt(cid, op = 'mobs', more = '') {
+        try {
+            const r = await ask(`${op} ${cid}${more}`);
+            if (!r.ok) { cb.hunt = { cid, err: r.rest, mobs: [] }; return false; }
+            const i = r.rest.indexOf('|');
+            cb.hunt = { cid, map: r.rest.slice(0, i).replace(/\.gat$/, ''), mobs: r.rest.slice(i + 1).split(';').filter(Boolean).map(e => { const f = e.split(','); return { id: +f[0], n: +f[1], lv: +f[2], mvp: +f[3], on: +f[4], name: f[5] || '' }; }).sort((a, b) => a.lv - b.lv || a.id - b.id) };
+            return true;
+        } catch { cb.hunt = { cid, err: 'The server did not answer.', mobs: [] }; return false; }
+    }
+    const cbCheck = (on, act, label, tip) => `<button class="ck${on ? ' on' : ''}" data-act="${act}" title="${esc(tip)}">${on ? '☑' : '☐'} ${label}</button>`;
+    function cbUseHtml(s) {
+        const k = cb.kind, sk = cb.sk?.cid === s.cid ? cb.sk : null;
+        if (!sk) return `<div class="empty">${cb.msgKind === 'err' ? 'Its skills could not be read.' : 'Loading…'}</div>`;
+        const has = skHas(sk), u = sk.use, picked = u[k], full = picked.length >= USE_MAX[k];
+        const kinds = USE_COLS.map(([c, n]) => `<button class="kd${c === k ? ' on' : ''}" data-act="kind" data-v="${c}">${n}<span>${u[c].length}/${USE_MAX[c]}</span></button>`).join('');
+        const rows = picked.map(([id, lv], n) => {
+            const h = has.get(id) || 0, at = lv > 0 ? Math.min(lv, h) : h;
+            return `<div class="ur${h ? '' : ' off'}" data-skinfo="${id}" title="${esc(skName(id))}${h ? '' : ' (it doesn\'t have it)'}"><span class="un">${n + 1}</span><img data-sk="${id}" alt=""><span class="unm">${esc(skName(id))}</span>`
+                + `<span class="lvs"><button class="pm xs" data-act="lv" data-v="${n}" data-d="-1"${at > 1 ? '' : ' disabled'}>−</button><span class="ulv" title="Level it casts / level it has">Lv ${at}/${h}</span><button class="pm xs" data-act="lv" data-v="${n}" data-d="1"${at < h ? '' : ' disabled'}>+</button></span>`
+                + `<button class="pm xs" data-act="up" data-v="${n}" title="Earlier"${n ? '' : ' disabled'}>▲</button><button class="pm xs" data-act="del" data-v="${n}" title="Take it off the list">✕</button></div>`;
+        }).join('');
+        const kindOk = id => { const v = SKD?.s?.[id]?.[3]; return v === k || (v === 'q' && (k === 's' || k === 'p')); };   // 0.3.8: one-person party buffs also in Self Buff
+        const pool = [...has.keys()].filter(id => id !== 50 && id !== 210 && id !== 211 && kindOk(id) && !picked.some(([x]) => x === id)).sort((x, y) => x - y)
+            .map(id => `<button class="ur" data-act="add" data-v="${id}" data-skinfo="${id}" title="${esc(skName(id))}: click to use it"${full ? ' disabled' : ''}><img data-sk="${id}" alt=""><span class="unm">${esc(skName(id))}</span><span class="ulv">Lv ${has.get(id)}</span></button>`).join('');
+        const none = u.set ? 'None. Click a skill on the right to use it.' : 'Off: the game picks its skills. Click a skill on the right to choose yourself.';
+        const opts = k === 'a'
+            ? cbCheck(s.bd, 'bd', 'Best damage', 'Of its Attack skills ready now, it casts the one whose element hits the monster hardest (more monsters in a splash count more). A tie goes to the one higher in the list. It never casts one the monster is immune to. Off: the list order only')
+                + cbCheck(s.so, 'so', 'Skills only', 'No plain attacks: it only casts its Attack skills, and walks up to a monster to reach it. Out of SP it just stands. Needs at least one Attack skill; not in Support / Nothing')
+            : cbCheck(u.pf, 'pf', 'Player Priority', 'Party buffs go to you first')
+                + cbCheck(s.nt, 'nt', 'No town buffs', 'It casts no buffs from its Self and Party lists while in a town. It still heals')
+                + thrHtml(s, 'hl', 'Heal', 'Its heal skills: on someone below this HP', false);
+        return `<div class="kinds">${kinds}</div>
+            <div class="two"><div class="uc"><div class="uh">In use<span>top first</span></div><div class="ul" data-scroll="cu:${s.cid}:${k}">${rows || `<div class="empty">${none}</div>`}</div></div>
+            <div class="uc"><div class="uh">Its skills<span>click to use</span></div><div class="ul" data-scroll="cp:${s.cid}:${k}">${pool || '<div class="empty">No more of this kind.</div>'}</div></div></div>
+            <div class="uf">${opts}</div>`;
+    }
+    function cbHuntHtml(s) {
+        const h = cb.hunt?.cid === s.cid ? cb.hunt : null, m = h ? h.mobs : [], dis = m.length ? '' : ' disabled';
+        const rows = m.map(x => `<button class="mb${x.on ? '' : ' off'}" data-act="mob" data-v="${x.id}" title="${esc(x.name)}: ${x.on ? 'attacked. Click: leave it alone' : 'left alone, unless it is after you or your party. Click: attack it'}"><span class="bx">${x.on ? '☑' : '☐'}</span><span class="ml2">Lv ${x.lv}</span><span class="mn">${esc(x.name)}</span>${x.mvp ? '<span class="mv">MVP</span>' : ''}<span class="mc">${x.n}</span></button>`).join('');
+        return `<div class="hh"><div class="gh">Attack<span>${esc(h?.map || '')}</span></div><button class="btn sm" data-act="mall" data-v="1"${dis}>All</button><button class="btn sm" data-act="mall" data-v="0"${dis}>None</button><button class="btn sm" data-act="mapp"${dis} title="Every Servant of yours gets the same ticks for the monsters on this map">Apply to all Servants</button></div>
+            <div class="mobs" data-scroll="cm:${s.cid}">${rows || `<div class="empty">${h?.err ? esc(h.err) : h ? 'No monsters on this map.' : 'Loading…'}</div>`}</div>
+            <div class="hh"><div class="gh">Fly away<span>only in Roam mode${s.mode === 2 ? '' : ' (not now)'}</span></div></div>
+            <div class="uf">${cbCheck(s.fm, 'flym', 'MVP is near', 'A random warp on this map as soon as an MVP is within 12 cells. No item needed')}${cbCheck(s.fh, 'flyh', 'Its HP is low', 'A random warp on this map when its own HP is below this and a monster is on it. No item needed')}
+                <span class="thr">&lt; <button class="pm xs" data-act="flyn" data-d="-5"${s.fh > 10 ? '' : ' disabled'}>−</button><b>${s.fh || flyHp}%</b><button class="pm xs" data-act="flyn" data-d="5"${s.fh && s.fh < 90 ? '' : ' disabled'}>+</button></span></div>`;
+    }
+    function cbRender() {
+        if (!croot || !cwin.isOpen()) return;
+        if (!cbSel() && !cb.busy) { cb.cid = list[0]?.cid || 0; cb.tried = ''; cb.hunt = null; }
+        const s = cbSel();
+        if (s && !cb.busy) {
+            const load_ = cb.tried !== cbKey(s) && cb.tab === 'use' ? () => cbLoadSkills(s) : cb.tab === 'hunt' && !cb.hunt ? () => cbLoadHunt(s.cid) : null;
+            if (load_) { cb.busy = true; load_().finally(() => { cb.busy = false; cbRender(); }); }
+        }
+        const who = list.map(x => `<button class="wh${x.cid === cb.cid ? ' on' : ''}" data-act="who" data-v="${x.cid}" title="${esc(x.name)}"><img src="${esc(here(classIcon(x.job)))}" alt=""><span>${esc(x.name)}</span></button>`).join('');
+        const mName = s ? (MODES.find(([id]) => id === s.mode) || MODES[1])[1] : '';
+        const tabs = [['use', 'Use'], ['hunt', 'Hunt']].map(([v, n]) => `<button class="tab big${cb.tab === v ? ' on' : ''}" data-act="page" data-v="${v}">${n}</button>`).join('')
+            + (s ? `<span class="now">${esc(JOB_NAME.get(s.job) || 'Job ' + s.job)} · Mode: <b>${esc(mName)}</b></span>` : '');
+        const foot = !s ? '' : cb.tab === 'hunt' ? '<button class="btn" data-act="hload">Refresh</button>'
+            : `<button class="btn" data-act="off"${cb.sk?.cid === s.cid && cb.sk.use.set ? '' : ' disabled'} title="Empties its three lists: back to the game's own skill choice">Off</button>`;
+        const html = `<div class="who">${who}</div><div class="tabs">${tabs}</div><div class="card">${!s ? '<div class="empty">No Servant is out. Summon one first.</div>' : cb.tab === 'hunt' ? cbHuntHtml(s) : cbUseHtml(s)}</div>`
+            + `<div class="foot"><span class="msg ${cb.msgKind}">${esc(cb.msg)}</span>${foot}</div>`;
+        if (html === cbHtml) return;   // nothing new: the page stays as it is (the 3 s look can't take a click away)
+        cbHtml = html;
+        croot.innerHTML = html;
+        for (const e of croot.querySelectorAll('[data-scroll]')) { const p = scrolls.get(e.dataset.scroll); if (p) e.scrollTop = p[0]; }
+        for (const img of croot.querySelectorAll('img[data-sk]')) skIcon(+img.dataset.sk).then(u => { if (u && img.isConnected) img.src = u; });
+    }
+    // one request; done(answer, the Servant as it is in the list now)
+    async function cbAsk(text, done) {
+        const cid = cb.cid;
+        cb.busy = true;
+        try {
+            const r = await ask(text), s = list.find(x => x.cid === cid);
+            if (!r.ok) cbSay(r.rest, 'err'); else if (s) { cbSay(''); done(r.rest, s); }
+        } catch { cbSay('The server did not answer.', 'err'); }
+        cb.busy = false; cbRender();
+    }
+    async function cbClick(act, d) {
+        if (cb.busy) return;
+        const s = cbSel(), v = +d.v;
+        if (act === 'who') { if (v !== cb.cid) cbPick(v); return; }
+        if (!s) return;
+        if (act === 'page') { if (d.v === cb.tab) return; cb.tab = d.v; cb.tried = ''; cb.hunt = null; cbSay(''); cbRender(); return; }
+        if (act === 'kind') { cb.kind = d.v; cbSay(''); cbRender(); return; }
+        // Use
+        const flag = (op, k, on, off) => cbAsk(`${op} ${s.cid} ${s[k] ? 0 : 1}`, (a, x) => { x[k] = +a || 0; cbSay(x[k] ? on : off, 'ok'); });
+        if (act === 'so') return flag('so', 'so', 'Skills only: no plain attacks.', 'Skills only off.');
+        if (act === 'bd') return flag('bd', 'bd', 'Best damage: picks its Attack skill by element.', 'Best damage off: list order.');
+        if (act === 'nt') return flag('nt', 'nt', 'No buffs in town (it still heals).', 'Buffs in town too.');
+        if (act === 'thr') {
+            const hl = Math.max(THR.hl[0], Math.min(THR.hl[1], s.hl + +d.d));
+            return cbAsk(`thr ${s.cid} ${hl} ${s.dh} ${s.ds}`, (a, x) => { [x.hl, x.dh, x.ds] = a.split(',').map(Number); });
+        }
+        const sk = cb.sk?.cid === s.cid ? cb.sk : null;
+        if (act === 'off' && sk) return cbAsk(`use ${s.cid} off`, () => { sk.use = parseUse(''); cbSay('Off: the game picks its skills again.', 'ok'); });
+        if (sk && ['add', 'up', 'del', 'lv', 'pf'].includes(act)) {
+            const k = cb.kind, l = sk.use[k].map(e => [...e]);
+            if (act === 'add') { if (l.length >= USE_MAX[k] || l.some(([x]) => x === v)) return; l.push([v, 0]); }
+            if (act === 'up' && v > 0) [l[v - 1], l[v]] = [l[v], l[v - 1]];
+            if (act === 'del') l.splice(v, 1);
+            if (act === 'lv' && l[v]) {
+                // level to cast: 1 .. the level it has; at its own level it is stored as 0 (= follows its level later)
+                const h = skHas(sk).get(l[v][0]) || 0, at = l[v][1] > 0 ? Math.min(l[v][1], h) : h;
+                const nv = Math.max(1, Math.min(h, at + +d.d));
+                l[v][1] = nv >= h ? 0 : nv;
+            }
+            // one list per command: use <cid> <a|s|p> <player first> <words of the list ...>
+            const words = l.length ? pieces(l.map(([i, n]) => n > 0 ? `${i}:${n}` : `${i}`)).join(' ') : '-';
+            return cbAsk(`use ${s.cid} ${k} ${(act === 'pf') !== sk.use.pf ? 1 : 0} ${words}`, a => { sk.use = parseUse(a); });
+        }
+        // Hunt
+        if (act === 'hload' || act === 'mall' || act === 'mapp') {
+            cb.busy = true;
+            const ok = await cbLoadHunt(s.cid, act === 'hload' ? 'mobs' : act, act === 'mall' ? ` ${v}` : '');
+            cbSay(ok && act === 'mapp' ? 'All your Servants have these ticks for this map now.' : '', 'ok');
+            cb.busy = false; cbRender(); return;
+        }
+        const mob = act === 'mob' && cb.hunt?.mobs.find(e => e.id === v);
+        if (mob) return cbAsk(`mob ${s.cid} ${mob.id}`, a => { mob.on = +a; });
+        if (act === 'flym' || act === 'flyh' || act === 'flyn') {
+            const fm = act === 'flym' ? (s.fm ? 0 : 1) : s.fm;
+            const fh = act === 'flyh' ? (s.fh ? 0 : flyHp) : act === 'flyn' ? Math.max(10, Math.min(90, s.fh + +d.d)) : s.fh;
+            return cbAsk(`fly ${s.cid} ${fm} ${fh}`, (a, x) => { [x.fm, x.fh] = a.split(',').map(Number); if (x.fh) flyHp = x.fh; });
+        }
     }
 
     function currentLook() {
@@ -1119,7 +1248,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         if (!b || b.disabled) return;
         const act = b.dataset.act, s = sel();
         if (act === 'tab') { skTop(); tab = b.dataset.v === 'new' ? 'new' : +b.dataset.v; edit = null; lookEdit = null; gear = null; items = null; stat = null; sk = null; skTried = ''; say(''); render(); return; }
-        if (act === 'sub') { skTop(); sub = b.dataset.v; if (sub === 'gear' || sub === 'shadow') gear = null; if (sub === 'items') items = null; if (sub === 'status' || sub === 'stats') stat = null; if (sub === 'skills') sk = null; if (sub === 'hunt') hunt = null; skTried = ''; say(''); render(); return; }
+        if (act === 'sub') { skTop(); sub = b.dataset.v; if (sub === 'gear' || sub === 'shadow') gear = null; if (sub === 'items') items = null; if (sub === 'status' || sub === 'stats') stat = null; if (sub === 'skills') sk = null; skTried = ''; say(''); render(); return; }
         if (act === 'path' && tab === 'new') { make.path = +b.dataset.v; make.job = pathFirst(make.path); render(); return; }
         if (act === 'sex') { make.sex = +b.dataset.v; render(); return; }
         if (act === 'mkpersona') { make.persona = +b.dataset.v; render(); return; }
@@ -1204,30 +1333,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         if (act === 'sktier' && sk) { skTop(); sk.tier = +b.dataset.v; sk.view = 'tree'; render(); return; }
         if (act === 'skview' && sk) { sk.view = b.dataset.v; render(); return; }
         if (act === 'esopen' && s) { esOpen(s); return; }   // 0.3.28
-        if (act === 'usetab' && sk) { sk.useTab = b.dataset.v; render(); return; }
-        if ((act === 'useadd' || act === 'useup' || act === 'usedel' || act === 'uselv' || act === 'usepf') && sk && s && !busy) {
-            const k = sk.useTab || 'a', l = sk.use[k].map(e => [...e]), v = +b.dataset.v;
-            let pf = sk.use.pf;
-            if (act === 'useadd' && l.length < USE_MAX[k] && !l.some(([x]) => x === v)) l.push([v, 0]);
-            if (act === 'useup' && v > 0) [l[v - 1], l[v]] = [l[v], l[v - 1]];
-            if (act === 'usedel') l.splice(v, 1);
-            if (act === 'uselv' && l[v]) {
-                // level to cast: 1 .. the level it has; at its own level it is stored as 0 (= follows its level later)
-                const h = skHas().get(l[v][0]) || 0, at = l[v][1] > 0 ? Math.min(l[v][1], h) : h;
-                const nv = Math.max(1, Math.min(h, at + +b.dataset.d));
-                l[v][1] = nv >= h ? 0 : nv;
-            }
-            if (act === 'usepf') pf = !pf;
-            await sendUse(s, k, l, pf); return;
-        }
-        if (act === 'useoff' && sk && s && !busy) {
-            busy = true; render();
-            try {
-                const r = await ask(`use ${s.cid} off`);
-                if (r.ok) { sk.use = parseUse(''); say('Off: the game picks its skills again.', 'ok'); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
+        if (act === 'combat' && s) { cbOpen(s.cid); return; }   // 0.3.47
         if (act === 'skup' && sk && s) {
             const up = skRaise(sk.job, +b.dataset.v, sk.edit);   // 0.3.9: with the skills it needs
             if (skOk(up, s)) sk.edit = up;
@@ -1263,7 +1369,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             busy = true; say('Rebirth…'); render();
             try {
                 const r = await ask(`rebirth ${s.cid}`);
-                if (r.ok) { edit = null; sk = null; gear = null; say(`${s.name} is reborn as a High 1st job.`, 'ok'); } else say(r.rest, 'err');
+                if (r.ok) { edit = null; sk = null; gear = null; cbStale(s.cid); say(`${s.name} is reborn as a High 1st job.`, 'ok'); } else say(r.rest, 'err');
             } catch { say('The server did not answer.', 'err'); }
             busy = false; await load(); render(); return;
         }
@@ -1295,7 +1401,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
                 }
                 if (ok) {
                     const r = await ask(`skc ${s.cid}`);
-                    if (r.ok) { say('Saved.', 'ok'); await loadSkills(s); } else say(r.rest, 'err');
+                    if (r.ok) { say('Saved.', 'ok'); cbStale(s.cid); await loadSkills(s); } else say(r.rest, 'err');
                 }
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
@@ -1313,33 +1419,6 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
         }
-        // 0.3.37 Skills only (Use > Attack), saved at once
-        if (act === 'useso' && s && !busy) {
-            busy = true; render();
-            try {
-                const r = await ask(`so ${s.cid} ${s.so ? 0 : 1}`);
-                if (r.ok) { s.so = +r.rest || 0; say(s.so ? 'Skills only: no plain attacks.' : 'Skills only off.', 'ok'); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
-        // 0.3.39 Best damage (Use > Attack), saved at once
-        if (act === 'usebd' && s && !busy) {
-            busy = true; render();
-            try {
-                const r = await ask(`bd ${s.cid} ${s.bd ? 0 : 1}`);
-                if (r.ok) { s.bd = +r.rest || 0; say(s.bd ? 'Best damage: picks its Attack skill by element.' : 'Best damage off: list order.', 'ok'); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
-        // 0.3.44 No buffs in town (Use > Self / Party)
-        if (act === 'usent' && s && !busy) {
-            busy = true; render();
-            try {
-                const r = await ask(`nt ${s.cid} ${s.nt ? 0 : 1}`);
-                if (r.ok) { s.nt = +r.rest || 0; say(s.nt ? 'No buffs in town (it still heals).' : 'Buffs in town too.', 'ok'); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
         // 0.3.45 EXP mode, HP panel (all Servants)
         if (act === 'hud') { hud.set(!hud.on); render(); return; }
         if (act === 'xp' && !busy) {
@@ -1347,32 +1426,6 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             try {
                 const r = await ask(`xp ${+b.dataset.v}`);
                 if (r.ok) { const [m, g] = r.rest.split(',').map(Number); xp = { mode: m || 0, gap: g || 0 }; say(!xp.mode ? 'EXP: split evenly.' : xp.gap ? 'Party share: off while over 15 levels apart.' : 'EXP: the game\'s party share.', xp.mode && xp.gap ? 'err' : 'ok'); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
-        // 0.3.46 Hunt page
-        if ((act === 'hload' || act === 'mall') && !busy) {
-            busy = true; say(''); render();
-            await loadHunt(act === 'mall' ? `mall ${+b.dataset.v}` : 'mobs');
-            busy = false; render(); return;
-        }
-        if (act === 'mob' && hunt && !busy) {
-            const x = hunt.mobs.find(e => e.id === +b.dataset.v);
-            if (!x) return;
-            busy = true; render();
-            try {
-                const r = await ask(`mob ${x.id}`);
-                if (r.ok) { x.on = +r.rest; say(''); } else say(r.rest, 'err');
-            } catch { say('The server did not answer.', 'err'); }
-            busy = false; render(); return;
-        }
-        if ((act === 'flym' || act === 'flyh' || act === 'flyn') && s && !busy) {
-            const fm = act === 'flym' ? 1 - (s.fm ? 1 : 0) : s.fm;
-            const fh = act === 'flyh' ? (s.fh ? 0 : flyHp) : act === 'flyn' ? Math.max(10, Math.min(90, s.fh + +b.dataset.d)) : s.fh;
-            busy = true; render();
-            try {
-                const r = await ask(`fly ${s.cid} ${fm} ${fh}`);
-                if (r.ok) { const [a, c] = r.rest.split(',').map(Number); s.fm = a; s.fh = c; if (c) flyHp = c; say(''); } else say(r.rest, 'err');
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
         }
@@ -1441,7 +1494,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             busy = true; say('Resetting…'); render();
             try {
                 const r = await ask(`${k === 'st' ? 'streset' : 'skreset'} ${s.cid}`);
-                if (r.ok) { stat = null; sk = null; edit = null; await loadStatus(s.cid); await load(); say(k === 'st' ? `${s.name}'s stats are back to 1.` : `${s.name}'s skills are reset.`, 'ok'); }
+                if (r.ok) { stat = null; sk = null; edit = null; cbStale(s.cid); await loadStatus(s.cid); await load(); say(k === 'st' ? `${s.name}'s stats are back to 1.` : `${s.name}'s skills are reset.`, 'ok'); }
                 else say(r.rest, 'err');
             } catch { say('The server did not answer.', 'err'); }
             busy = false; render(); return;
@@ -1506,7 +1559,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             if (r.ok) say(op === 'wear' ? (+r.rest ? `Done. ${r.rest} piece(s) it wore came back to you.` : 'Done.') : op === 'takeoff' ? (sub === 'items' ? `${r.rest} back in your bag.` : 'Back in your bag.')
                 : op === 'unwear' ? `Taken off, kept in ${s.name}'s bag.` : op === 'give' ? (sub === 'items' ? `Gave ${s.name} ${r.rest}.` : `In ${s.name}'s bag.`) : 'Done.', 'ok');
             else say(r.rest, 'err');
-            if (sub === 'items') await loadItems(s.cid); else await loadGear(s.cid);
+            if (sub === 'items') await loadItems(s.cid); else { await loadGear(s.cid); cbStale(s.cid); }   // gear can bring skills
         } catch { say('The server did not answer.', 'err'); }
         busy = false; render();
     }
@@ -1591,9 +1644,11 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             || root.querySelector('input:focus, select:focus');
     };
     async function refresh() {
-        if (!win.isOpen() || busy || npcTalk()) return;
+        if (!win.isOpen() && !cwin?.isOpen()) { clearInterval(poll); return; }
+        if (busy || cb.busy || npcTalk()) return;
         await load();
-        if (!editing()) render();
+        if (win.isOpen() && !editing()) render();
+        cbRender();
     }
     async function open() {
         if (!inGame) return;
@@ -1606,7 +1661,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         poll = setInterval(refresh, 3000);
     }
     function toggle() { hideSkTip(); if (win.isOpen()) win.hide(); else open(); }
-    win.onClose?.(() => { clearInterval(poll); hideSkTip(); });
+    win.onClose?.(hideSkTip);   // the 3 s look stops by itself when both windows are closed (refresh)
 
     const dock = getDock(here('./assets/servant.png'));
     const hIc = dock.add('servant', { title: 'My Servant', icon: here('./assets/servant.png'), order: 50, onClick: toggle });
@@ -1719,8 +1774,8 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         } catch {}
         vitBusy = false;
     }
-    api.on('map:enter', () => { inGame = true; hunt = null; setShown(); hud.visible(true); clearInterval(vitTimer); setTimeout(() => { if (inGame) { clearInterval(vitTimer); vitTimer = setInterval(vitTick, 1000); } }, 2000); }, { replay: true });
-    api.on('map:leave', () => { hideSkTip(); inGame = false; setShown(); hud.visible(false); clearInterval(poll); clearInterval(vitTimer); if (win.isOpen()) win.hide(); try { if (ewin?.isOpen()) ewin.hide(); } catch {} });
+    api.on('map:enter', () => { inGame = true; cb.hunt = null; setShown(); hud.visible(true); clearInterval(vitTimer); setTimeout(() => { if (inGame) { clearInterval(vitTimer); vitTimer = setInterval(vitTick, 1000); } }, 2000); }, { replay: true });
+    api.on('map:leave', () => { hideSkTip(); inGame = false; setShown(); hud.visible(false); clearInterval(poll); clearInterval(vitTimer); if (win.isOpen()) win.hide(); for (const w of [ewin, cwin]) { try { if (w?.isOpen()) w.hide(); } catch {} } });
     api.on('server:event', ({ command, text }) => { if (command === 'servant' && text === 'open' && inGame) open(); });
-    api.cleanup(() => { hIc.remove(); hud.remove(); skTip?.remove(); clearInterval(poll); clearInterval(vitTimer); try { stage?.dispose(); } catch {} try { win.hide(); } catch {} try { ewin?.hide(); } catch {} });
+    api.cleanup(() => { hIc.remove(); hud.remove(); skTip?.remove(); clearInterval(poll); clearInterval(vitTimer); try { stage?.dispose(); } catch {} try { win.hide(); } catch {} for (const w of [ewin, cwin]) { try { w?.hide(); } catch {} } });
 }

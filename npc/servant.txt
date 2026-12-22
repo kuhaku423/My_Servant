@@ -134,6 +134,9 @@
 //=        L_Cast leaves them out, L_Hunt picks for the plain attack while one is near. A monster that is after the
 //=        party is fought all the same. Fly away, Roam only: srv_fm<i> (MVP near), srv_fh<i> (own HP below %, 0 off),
 //=        op fly <cid> <0|1> <hp>, list index 52, 53 (L_Fly).
+//= 0.3.47: Servant Combat window. The ticks are each Servant's own now: srv_ig<i>[] (your character); op mobs <cid> /
+//=        mob <cid> <id> / mall <cid> <0|1> / mapp <cid> (its ticks for this map to all your Servants). The one list
+//=        of 0.3.46, srv_ig[], is copied to every Servant once and then deleted (L_IgMig).
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -573,6 +576,7 @@ L_DepartClear:
 		setd "srv_so" + .@i, 0;	// 0.3.37
 		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
 		setd "srv_nt" + .@i, 0;	// 0.3.44
+		deletearray getd("srv_ig" + .@i);	// 0.3.47 its Hunt ticks
 		setd "srv_fm" + .@i, 0;	// 0.3.46
 		setd "srv_fh" + .@i, 0;
 		callsub L_Reply, .@req, "ok|";
@@ -823,6 +827,7 @@ L_DepartClear:
 		setd "srv_so" + .@i, 0;	// 0.3.37
 		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
 		setd "srv_nt" + .@i, 0;	// 0.3.44
+		deletearray getd("srv_ig" + .@i);	// 0.3.47 its Hunt ticks
 		setd "srv_fm" + .@i, 0;	// 0.3.46
 		setd "srv_fh" + .@i, 0;
 		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
@@ -1328,10 +1333,30 @@ L_DepartClear:
 		end;
 	}
 
-	// ---- Hunt (0.3.46) ---------------------------------------------------------------------------------------
-	// mobs  -> ok|<map>|<id>,<how many>,<level>,<mvp 0|1>,<attacked 0|1>,<name>;...   what lives on your map now
-	// mall <1|0>  tick / untick everything on your map, then the same answer
-	if (.@op$ == "mobs" || .@op$ == "mall") {
+	// ---- Hunt (0.3.46; 0.3.47: each Servant its own ticks) ----------------------------------------------------
+	// mobs <cid>        -> ok|<map>|<id>,<how many>,<level>,<mvp 0|1>,<attacked 0|1>,<name>;...   what lives on your map now
+	// mall <cid> <1|0>  tick / untick everything on your map, then the same answer
+	// mapp <cid>        its ticks for what is on your map now go to all your Servants (out or at home), the same answer
+	// mob <cid> <id>    tick / untick one  -> ok|<attacked 0|1>
+	if (.@op$ == "mobs" || .@op$ == "mall" || .@op$ == "mapp" || .@op$ == "mob") {
+		.@i = atoi(.@atcmd_parameters$[2]) - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		callsub L_IgMig;
+		.@ig$ = "srv_ig" + .@i;
+		if (.@op$ == "mob") {
+			.@c = atoi(.@atcmd_parameters$[3]);
+			if (.@c < 1) {
+				callsub L_Reply, .@req, "err|Unknown monster.";
+				end;
+			}
+			.@j = inarray(getd(.@ig$), .@c);
+			callsub L_IgSet, .@i, .@c, (.@j >= 0);
+			callsub L_Reply, .@req, "ok|" + (.@j >= 0);
+			end;
+		}
 		.@m$ = strcharinfo(3);
 		.@n = getmapunits(BL_MOB, .@m$, .@g);
 		.@k = 0;
@@ -1355,38 +1380,26 @@ L_DepartClear:
 			.@k++;
 		}
 		if (.@op$ == "mall") {
-			.@v = (atoi(.@atcmd_parameters$[2]) != 0);
+			.@v = (atoi(.@atcmd_parameters$[3]) != 0);
+			for (.@q = 0; .@q < .@k; .@q++)
+				callsub L_IgSet, .@i, .@cls[.@q], .@v;
+		}
+		if (.@op$ == "mapp") {
+			callsub L_IgAll;
 			for (.@q = 0; .@q < .@k; .@q++) {
-				.@j = inarray(srv_ig, .@cls[.@q]);
-				if (.@v && .@j >= 0)
-					deletearray srv_ig[.@j], 1;
-				else if (!.@v && .@j < 0)
-					srv_ig[getarraysize(srv_ig)] = .@cls[.@q];
+				.@v = (inarray(getd(.@ig$), .@cls[.@q]) < 0);
+				for (.@j = 0; .@j < @srv_iac; .@j++)
+					callsub L_IgSet, @srv_ia[.@j], .@cls[.@q], .@v;
 			}
 		}
 		.@out$ = "ok|" + .@m$ + "|";
 		for (.@q = 0; .@q < .@k; .@q++) {
 			.@mvp = (getmonsterinfo(.@cls[.@q], MOB_MVPEXP) > 0);
 			.@out$ += (.@q ? ";" : "") + .@cls[.@q] + "," + .@num[.@q] + "," + getmonsterinfo(.@cls[.@q], MOB_LV) + "," + .@mvp + ","
-				+ (inarray(srv_ig, .@cls[.@q]) < 0) + ","
+				+ (inarray(getd(.@ig$), .@cls[.@q]) < 0) + ","
 				+ replacestr(replacestr(replacestr(getmonsterinfo(.@cls[.@q], MOB_NAME), ",", " "), ";", " "), "|", " ");
 		}
 		callsub L_Reply, .@req, .@out$;
-		end;
-	}
-	// mob <id>  tick / untick one  -> ok|<attacked 0|1>
-	if (.@op$ == "mob") {
-		.@c = atoi(.@atcmd_parameters$[2]);
-		if (.@c < 1) {
-			callsub L_Reply, .@req, "err|Unknown monster.";
-			end;
-		}
-		.@j = inarray(srv_ig, .@c);
-		if (.@j >= 0)
-			deletearray srv_ig[.@j], 1;
-		else
-			srv_ig[getarraysize(srv_ig)] = .@c;
-		callsub L_Reply, .@req, "ok|" + (.@j >= 0);
 		end;
 	}
 	// fly <cid> <MVP near 0|1> <own HP below %, 0 = off>  -> ok|<0|1>,<hp>
@@ -2447,7 +2460,10 @@ L_Cast:
 	.@nt = 0;	// 0.3.44 No buffs in town
 	if (getd("srv_nt" + (.@cid - .base)))
 		.@nt = getmapflag(.@sm$, MF_TOWN);
-	.@ig = getarraysize(srv_ig);	// 0.3.46 monsters unticked in Hunt
+	// 0.3.46 monsters unticked in Hunt (0.3.47: its own list)
+	.@igs = getarraysize(getd("srv_ig" + (.@cid - .base)));
+	if (.@igs)
+		copyarray .@ig[0], getd("srv_ig" + (.@cid - .base) + "[0]"), .@igs;
 	// the party, in buff order: char id, account id; .@ok = out on this map and alive
 	.@n = 0;
 	if (getd("@srv_qf_" + .@cid)) {
@@ -2499,7 +2515,7 @@ L_Cast:
 				&& (.@md != 2 || distance(.@sx, .@sy, .@d[UMOB_X], .@d[UMOB_Y]) > 9)
 				&& (.@md != 0 || .@pm$ != .@sm$ || distance(.@px, .@py, .@d[UMOB_X], .@d[UMOB_Y]) > 12))
 			continue;
-		if (.@ig && inarray(srv_ig, .@d[UMOB_CLASS]) >= 0 && inarray(.@ma, .@d[UMOB_TARGETID]) < 0)
+		if (.@igs && inarray(.@ig, .@d[UMOB_CLASS]) >= 0 && inarray(.@ma, .@d[UMOB_TARGETID]) < 0)
 			continue;	// 0.3.46: unticked, and not after the party
 		.@ei[.@ne] = .@mob[.@q];
 		.@ex[.@ne] = .@d[UMOB_X];
@@ -2827,6 +2843,46 @@ L_Mode:
 		sc_end SC_ALL_GLASTHEIM_RECALL, .@aid;
 	return;
 
+// 0.3.47 Hunt ticks, srv_ig<i>[] = the monster ids Servant i leaves alone (not in it = attacked).
+// L_IgSet <i>, <monster id>, <attacked 0|1>
+L_IgSet:
+	.@v$ = "srv_ig" + getarg(0);
+	.@j = inarray(getd(.@v$), getarg(1));
+	if (getarg(2) && .@j >= 0)
+		deletearray getd(.@v$ + "[" + .@j + "]"), 1;
+	else if (!getarg(2) && .@j < 0)
+		setd .@v$ + "[" + getarraysize(getd(.@v$)) + "]", getarg(1);
+	return;
+
+// @srv_ia[] (@srv_iac of them) = the index of every Servant of this character, out or at home
+L_IgAll:
+	deletearray @srv_ia;
+	@srv_iac = 0;
+	.@n = query_sql("SELECT `shell_index` FROM `cp_companion_persistence` WHERE `owner_account_id` = " + getcharid(3)
+		+ " AND `owner_char_id` IN (0, " + getcharid(0) + ")", .@si);
+	for (.@q = 0; .@q < .@n; .@q++) {
+		if (getd("srv_n" + .@si[.@q] + "$") == "")
+			continue;
+		@srv_ia[@srv_iac] = .@si[.@q];
+		@srv_iac++;
+	}
+	return;
+
+// The one list of 0.3.46 (srv_ig[]) to every Servant, once; it stays until there is a Servant to take it.
+L_IgMig:
+	.@n = getarraysize(srv_ig);
+	if (!.@n)
+		return;
+	callsub L_IgAll;
+	if (!@srv_iac)
+		return;
+	for (.@q = 0; .@q < @srv_iac; .@q++) {
+		deletearray getd("srv_ig" + @srv_ia[.@q]);
+		copyarray getd("srv_ig" + @srv_ia[.@q] + "[0]"), srv_ig[0], .@n;
+	}
+	deletearray srv_ig;
+	return;
+
 // 0.3.46 Fly away (Hunt page), only in Roam: a random warp on the map, no item, that Servant alone. The engine leaves a
 // roaming one where it lands (population_engine.cpp pop_companion_follow_owner); any other mode is pulled back to you,
 // so those never do. When an MVP is within 12 cells, or its own HP is below the mark while a monster is on it (not
@@ -2887,12 +2943,14 @@ L_Hunt:
 	.@i = .@cid - .base;
 	.@md = getd("srv_m" + .@i);
 	.@on = getd("@srv_hk_" + .@cid);
-	if (!getarraysize(srv_ig) || (.@md != 0 && .@md != 2) || readparam(Hp, .@cid) <= 0
+	.@igs = getarraysize(getd("srv_ig" + .@i));	// 0.3.47: its own list
+	if (!.@igs || (.@md != 0 && .@md != 2) || readparam(Hp, .@cid) <= 0
 			|| getmapxy(.@m$, .@x, .@y, BL_PC, .@aid) != 0) {
 		if (.@on)
 			setd "@srv_hk_" + .@cid, 0;
 		return;
 	}
+	copyarray .@ig[0], getd("srv_ig" + .@i + "[0]"), .@igs;
 	.@now = gettimetick(0);
 	// how long it has stood still
 	if (getd("@srv_hx_" + .@cid) != .@x * 1000 + .@y) {
@@ -2931,7 +2989,7 @@ L_Hunt:
 				.@in = (distance(.@px, .@py, .@d[UMOB_X], .@d[UMOB_Y]) <= 12);
 			if (!.@in)
 				continue;
-			if (inarray(srv_ig, .@d[UMOB_CLASS]) >= 0) {
+			if (inarray(.@ig, .@d[UMOB_CLASS]) >= 0) {
 				.@seen = 1;
 				continue;
 			}
@@ -3065,6 +3123,8 @@ L_Save:
 // The fast look (every 0.25 s): a Servant out now that wasn't out at the last look has just appeared.
 L_Fast:
 	callsub L_Party;
+	if (@srv_cnt)
+		callsub L_IgMig;	// 0.3.47
 	for (.@k = 0; .@k < @srv_cnt; .@k++) {
 		.@pn = getd("@srv_pn_" + @srv_c[.@k]);
 		if (.@pn > 0) {	// L_Save: its job level back
