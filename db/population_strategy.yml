@@ -25,6 +25,9 @@
 #   ALL_PRONTERA_RECALL puts it in the strategy skills_only, Attack: false: the engine never makes a
 #   plain attack for it (population_engine_combat.cpp flag_skill_only; its own rotation is "none", so it
 #   does nothing at all there). npc/servant.txt L_Cast casts its Attack list and walks it into reach.
+# 0.3.46 Hunt (monsters you unticked), Aggressive and Roam, only while one of those is near:
+#   ALL_GLASTHEIM_RECALL puts it in the strategy own_target: no plain attack and no skill rotation of the
+#   engine's own, which would go for the nearest monster. npc/servant.txt L_Hunt picks one, walks and attacks.
 Header:
   Type: POPULATION_STRATEGY_DB
   Version: 1
@@ -44,11 +47,23 @@ Body:
                 Priority: 99
                 When: not_self_all_prontera_recall
                 Switch: normal
+          - Name: own_target
+            Attack: false
+            Rotation: false
+            Rules:
+              - Name: servant_own_target_off
+                Priority: 99
+                When: not_self_all_glastheim_recall
+                Switch: normal
         Rules:
           - Name: servant_skills_only_on
             Priority: 99
             When: self_all_prontera_recall
             Switch: skills_only
+          - Name: servant_own_target_on
+            Priority: 98
+            When: [self_all_glastheim_recall, not_self_all_prontera_recall]
+            Switch: own_target
 
           - Name: servant_idle_hold
             Priority: 12
@@ -60,12 +75,12 @@ Body:
           # Roam (0.3.8): hunt round itself, not round you
           - Name: servant_roam_own
             Priority: 46
-            When: self_all_niflheim_recall
+            When: [self_all_niflheim_recall, not_self_all_glastheim_recall]
             Target: { Enemy: nearest, Range: 9 }
             SetTarget: true
           - Name: servant_roam_away
             Priority: 45
-            When: [self_all_niflheim_recall, enemy_distance_gt9, not_self_targeted]
+            When: [self_all_niflheim_recall, enemy_distance_gt9, not_self_targeted, not_self_all_glastheim_recall]
             Absent: { Enemy: nearest, Range: 9 }
             KeepDistance: 15
 

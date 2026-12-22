@@ -125,6 +125,15 @@
 //= 0.3.41: Master tags for other mods: $srv_ma[<index>] owner account id, $srv_mc[<index>] owner char id
 //=        (index = Servant char id - 95000000). Server-wide, so they are there when a recall equips gear before
 //=        the Servant is back in your party. Set at server start (every row), every 2 s (L_MTag), 0 at depart.
+//= 0.3.44: create always gives the stat points back (the engine drafts above level 1 with stats of its own choice).
+//=        No buffs in town: srv_nt<i>, op nt <cid> <0|1>, list index 51 (L_Cast; heals go on).
+//= 0.3.45: EXP mode, all Servants: srv_xp 0 = Servant splits it (default), 1 = the game's own party share (party option
+//=        Even Share while everyone out is within 15 levels, L_XpOpt). op xp <0|1>, list header 10 (mode), 11 (levels
+//=        too far apart). op vit entry + ",<class>,<path>,<name>" for the HP panel.
+//= 0.3.46: Hunt page. srv_ig[] (your character) = monster ids no Servant attacks: op mobs / mob <id> / mall <0|1>;
+//=        L_Cast leaves them out, L_Hunt picks for the plain attack while one is near. A monster that is after the
+//=        party is fought all the same. Fly away, Roam only: srv_fm<i> (MVP near), srv_fh<i> (own HP below %, 0 off),
+//=        op fly <cid> <0|1> <hp>, list index 52, 53 (L_Fly).
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -253,11 +262,7 @@ OnTimer2000:
 	if (getarraysize(srv_gow$))
 		callsub L_GOwed;
 	callsub L_Stroll;
-	// Servant shares the EXP itself (OnNPCKillEvent), so the party's own share must be Each Take, or it is split twice.
-	if (@srv_cnt && @srv_real == 1 && @srv_et != getcharid(1) && getpartyleader(getcharid(1), 2) == getcharid(0)) {
-		party_changeoption getcharid(1), 0, 0;
-		@srv_et = getcharid(1);
-	}
+	callsub L_XpOpt;	// 0.3.45: the party's own EXP share off (Servant splits it) or on
 	callsub L_Snap;
 	freeloop(0);
 	end;
@@ -307,6 +312,10 @@ L_PEv:
 OnNPCKillEvent:
 	if (getcharid(0) >= .base)
 		end;
+	if (srv_xp) {	// 0.3.45: the game's own party share
+		callsub L_Snap;
+		end;
+	}
 	.@bg = callsub(L_Gain, 0);
 	.@jg = callsub(L_Gain, 1);
 	if (getcharid(1) == 0 || (.@bg <= 0 && .@jg <= 0)) {
@@ -370,7 +379,9 @@ OnCmd:
 			if (readparam(MaxHp, .@c) <= 0)
 				continue;
 			.@out$ += (.@out$ != "" ? ";" : "") + .@c + "," + readparam(Hp, .@c) + "," + readparam(MaxHp, .@c) + "," + readparam(Sp, .@c)
-				+ "," + readparam(MaxSp, .@c) + "," + readparam(Ap, .@c) + "," + readparam(MaxAp, .@c);
+				+ "," + readparam(MaxSp, .@c) + "," + readparam(Ap, .@c) + "," + readparam(MaxAp, .@c)
+				+ "," + readparam(Class, .@c) + "," + getd("srv_p" + (.@c - .base))
+				+ "," + replacestr(replacestr(replacestr(strcharinfo(0, .@c), ",", " "), ";", " "), "|", " ");
 		}
 		callsub L_Reply, .@req, "ok|" + .@out$;
 		end;
@@ -380,11 +391,12 @@ OnCmd:
 			+ getbattleflag("min_hair_color") + "," + getbattleflag("max_hair_color") + ","
 			+ getbattleflag("min_cloth_color") + "," + getbattleflag("max_cloth_color") + ","
 			+ (getcharid(1) == 0 ? 0 : (getpartyleader(getcharid(1), 2) == getcharid(0) ? 2 : 1)) + ","
-			+ (getbattleflag("population_engine_companion_roam") ? 1 : 0) + "," + srv_plang + "," + srv_pfq + "|";
+			+ (getbattleflag("population_engine_companion_roam") ? 1 : 0) + "," + srv_plang + "," + srv_pfq + "," + (srv_xp ? 1 : 0) + ",";
 		if (getcharid(1))
 			callsub L_Party;
 		else
 			@srv_cnt = 0;
+		.@out$ += callsub(L_LvGap) + "|";	// 0.3.45 (header 10, 11)
 		setarray .@sp[0], bStr, bAgi, bVit, bInt, bDex, bLuk;
 		for (.@k = 0; .@k < @srv_cnt; .@k++) {
 			.@cid = @srv_c[.@k];
@@ -441,6 +453,7 @@ OnCmd:
 			.@e$ += "," + getd("srv_hl" + .@i) + "," + getd("srv_dh" + .@i) + "," + getd("srv_ds" + .@i);	// 0.3.35 marks (46-48, 0 = default)
 			.@e$ += "," + getd("srv_so" + .@i);	// 0.3.37 Skills only (49)
 			.@e$ += "," + (!getd("srv_bo" + .@i));	// 0.3.39 Best damage on (50)
+			.@e$ += "," + getd("srv_nt" + .@i) + "," + getd("srv_fm" + .@i) + "," + getd("srv_fh" + .@i);	// 0.3.44 no buffs in town, 0.3.46 fly away (51-53)
 			.@out$ += (.@k ? ";" : "") + .@e$;
 		}
 		// Servants at home (put away, or not out): the companions Servant has looked after that are not out now.
@@ -559,14 +572,17 @@ L_DepartClear:
 		setd "srv_ds" + .@i, 0;
 		setd "srv_so" + .@i, 0;	// 0.3.37
 		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
+		setd "srv_nt" + .@i, 0;	// 0.3.44
+		setd "srv_fm" + .@i, 0;	// 0.3.46
+		setd "srv_fh" + .@i, 0;
 		callsub L_Reply, .@req, "ok|";
 		end;
 	}
 
-	// rebirth <cid>: the game's rebirth for a 2nd job at base 99 / job 50, 1,275,000z: High Novice at level 1/1, stats
+	// rebirth <cid>: the game's rebirth for a 2nd job at base 99 / job 50, 1,275,000z: High 1st job of its path (0.3.43) at level 1/1, stats
 	// back to 1 with the rebirth's status points (resetlvl 1, as npc/jobs/valkyrie.txt), what it wears goes into its
 	// bag. Its skill build, stats build, bought points and tier job levels start over. The engine then moves it on
-	// (High Novice -> a High 1st job, High 1st -> trans at base 40) and L_Path keeps that on its path.
+	// (High 1st -> trans at base 40) and L_Path keeps that on its path.
 	if (.@op$ == "rebirth") {
 		.@cid = atoi(.@atcmd_parameters$[2]);
 		.@i = .@cid - .base;
@@ -586,6 +602,24 @@ L_DepartClear:
 			end;
 		}
 		.@nm$ = strcharinfo(0, .@cid);
+		// Determine target High 1st class (4002..4007) from path srv_p<i>, with fallback from 2nd class .@cls
+		.@h1 = 4001;
+		.@p = getd("srv_p" + .@i);
+		.@pc$ = (.@p > 0 ? getd("$@srv_path_" + .@p + "$") : "");
+		if (.@pc$ != "") {
+			deletearray .@rch$;
+			explode(.@rch$, .@pc$, ",");
+			if (getarraysize(.@rch$) > 4 && atoi(.@rch$[4]) >= 4002 && atoi(.@rch$[4]) <= 4007)
+				.@h1 = atoi(.@rch$[4]);
+		}
+		if (.@h1 == 4001) {
+			if (.@cls == 7 || .@cls == 14) .@h1 = 4002;
+			else if (.@cls == 9 || .@cls == 16) .@h1 = 4003;
+			else if (.@cls == 11 || .@cls == 19 || .@cls == 20) .@h1 = 4004;
+			else if (.@cls == 8 || .@cls == 15) .@h1 = 4005;
+			else if (.@cls == 10 || .@cls == 18) .@h1 = 4006;
+			else if (.@cls == 12 || .@cls == 17) .@h1 = 4007;
+		}
 		jobchange 4001, -1, .@cid;
 		if (readparam(Class, .@cid) != 4001) {
 			callsub L_Reply, .@req, "err|The game refused the rebirth. Nothing was paid.";
@@ -593,6 +627,12 @@ L_DepartClear:
 		}
 		Zeny -= 1275000;
 		resetlvl 1, .@cid;
+		// Skip High Novice (4001) -> go straight to High 1st class (4002..4007)
+		if (.@h1 != 4001) {
+			jobchange .@h1, -1, .@cid;
+			if (readparam(Class, .@cid) != .@h1)
+				.@h1 = readparam(Class, .@cid);
+		}
 		set BaseExp, 0, .@cid;
 		set JobExp, 0, .@cid;
 		setd "srv_t" + .@i + "$", "";
@@ -604,14 +644,14 @@ L_DepartClear:
 		setd "srv_h" + .@i + "$", "";
 		setd "srv_bp" + .@i + "$", "";
 		setd "srv_hv" + .@i, 2;	// 0.3.21: tier records in the merged layout (L_HMig)
-		setd "srv_cj" + .@i, 4001;
+		setd "srv_cj" + .@i, .@h1;
 		setd "srv_cl" + .@i, 1;
-		setd "@srv_jc_" + .@cid, 4001 + 1;
+		setd "@srv_jc_" + .@cid, .@h1 + 1;
 		// (0.3.5: no SQL; resetlvl changes its levels, so the engine saves the new job with them)
 		callsub L_Keep, .@cid, "";
 		callsub L_Skills, .@cid, @srv_a[.@k];
 		callsub L_Relist, .@cid;
-		dispbottom "Servant: " + .@nm$ + " is reborn as a High Novice (1,275,000z).";
+		dispbottom "Servant: " + .@nm$ + " is reborn as a " + jobname(.@h1) + " (1,275,000z).";
 		callsub L_Reply, .@req, "ok|";
 		end;
 	}
@@ -782,6 +822,9 @@ L_DepartClear:
 		setd "srv_ds" + .@i, 0;
 		setd "srv_so" + .@i, 0;	// 0.3.37
 		setd "srv_bo" + .@i, 0;	// 0.3.39 Best damage on
+		setd "srv_nt" + .@i, 0;	// 0.3.44
+		setd "srv_fm" + .@i, 0;	// 0.3.46
+		setd "srv_fh" + .@i, 0;
 		setd "@srv_jc_" + .@cid, .@job + 1;	// L_Path: it starts on its path
 		if (getlook(LOOK_HAIR, .@cid) < 0) {
 			callsub L_Reply, .@req, "err|It was made, but it is not out. Summon it in the Companions window, then set its look here.";
@@ -794,8 +837,8 @@ L_DepartClear:
 			set JobLevel, 1, .@cid;
 			set BaseExp, 0, .@cid;
 			set JobExp, 0, .@cid;
-			resetstatus .@cid;
 		}
+		resetstatus .@cid;	// 0.3.44: at your level too (the engine had spent the points its own way)
 		if (.@job == 0 || .@job == 23) {
 			jobchange .@job, -1, .@cid;
 			if (readparam(Class, .@cid) != .@job) {
@@ -1254,6 +1297,111 @@ L_DepartClear:
 		.@v = (atoi(.@atcmd_parameters$[3]) != 0);
 		setd "srv_bo" + .@i, !.@v;
 		callsub L_Reply, .@req, "ok|" + .@v;
+		end;
+	}
+
+	// ---- No buffs in town (0.3.44) ---------------------------------------------------------------------------
+	// nt <cid> <0|1>  -> ok|<0|1>
+	if (.@op$ == "nt") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		.@v = (atoi(.@atcmd_parameters$[3]) != 0);
+		setd "srv_nt" + .@i, .@v;
+		callsub L_Reply, .@req, "ok|" + .@v;
+		end;
+	}
+
+	// ---- EXP mode (0.3.45), all your Servants ----------------------------------------------------------------
+	// xp <0|1>  -> ok|<0|1>,<levels too far apart 0|1>
+	if (.@op$ == "xp") {
+		srv_xp = (atoi(.@atcmd_parameters$[2]) != 0);
+		if (getcharid(1))
+			callsub L_Party;
+		else
+			@srv_cnt = 0;
+		callsub L_Snap;
+		callsub L_Reply, .@req, "ok|" + srv_xp + "," + callsub(L_LvGap);
+		end;
+	}
+
+	// ---- Hunt (0.3.46) ---------------------------------------------------------------------------------------
+	// mobs  -> ok|<map>|<id>,<how many>,<level>,<mvp 0|1>,<attacked 0|1>,<name>;...   what lives on your map now
+	// mall <1|0>  tick / untick everything on your map, then the same answer
+	if (.@op$ == "mobs" || .@op$ == "mall") {
+		.@m$ = strcharinfo(3);
+		.@n = getmapunits(BL_MOB, .@m$, .@g);
+		.@k = 0;
+		for (.@q = 0; .@q < .@n; .@q++) {
+			if (!unitexists(.@g[.@q]))
+				continue;
+			deletearray .@d;
+			getunitdata .@g[.@q], .@d;	// (a statement: it gives back a value only when it fails)
+			if (.@d[UMOB_HP] <= 0 || .@d[UMOB_CLASS] < 1)
+				continue;
+			.@c = .@d[UMOB_CLASS];
+			.@j = inarray(.@cls, .@c);
+			if (.@j >= 0) {
+				.@num[.@j]++;
+				continue;
+			}
+			if (.@k >= 60)
+				continue;
+			.@cls[.@k] = .@c;
+			.@num[.@k] = 1;
+			.@k++;
+		}
+		if (.@op$ == "mall") {
+			.@v = (atoi(.@atcmd_parameters$[2]) != 0);
+			for (.@q = 0; .@q < .@k; .@q++) {
+				.@j = inarray(srv_ig, .@cls[.@q]);
+				if (.@v && .@j >= 0)
+					deletearray srv_ig[.@j], 1;
+				else if (!.@v && .@j < 0)
+					srv_ig[getarraysize(srv_ig)] = .@cls[.@q];
+			}
+		}
+		.@out$ = "ok|" + .@m$ + "|";
+		for (.@q = 0; .@q < .@k; .@q++) {
+			.@mvp = (getmonsterinfo(.@cls[.@q], MOB_MVPEXP) > 0);
+			.@out$ += (.@q ? ";" : "") + .@cls[.@q] + "," + .@num[.@q] + "," + getmonsterinfo(.@cls[.@q], MOB_LV) + "," + .@mvp + ","
+				+ (inarray(srv_ig, .@cls[.@q]) < 0) + ","
+				+ replacestr(replacestr(replacestr(getmonsterinfo(.@cls[.@q], MOB_NAME), ",", " "), ";", " "), "|", " ");
+		}
+		callsub L_Reply, .@req, .@out$;
+		end;
+	}
+	// mob <id>  tick / untick one  -> ok|<attacked 0|1>
+	if (.@op$ == "mob") {
+		.@c = atoi(.@atcmd_parameters$[2]);
+		if (.@c < 1) {
+			callsub L_Reply, .@req, "err|Unknown monster.";
+			end;
+		}
+		.@j = inarray(srv_ig, .@c);
+		if (.@j >= 0)
+			deletearray srv_ig[.@j], 1;
+		else
+			srv_ig[getarraysize(srv_ig)] = .@c;
+		callsub L_Reply, .@req, "ok|" + (.@j >= 0);
+		end;
+	}
+	// fly <cid> <MVP near 0|1> <own HP below %, 0 = off>  -> ok|<0|1>,<hp>
+	if (.@op$ == "fly") {
+		.@cid = atoi(.@atcmd_parameters$[2]);
+		.@i = .@cid - .base;
+		if (.@i < 0 || getd("srv_n" + .@i + "$") == "") {
+			callsub L_Reply, .@req, "err|That Servant is not yours.";
+			end;
+		}
+		.@v = (atoi(.@atcmd_parameters$[3]) != 0);
+		.@h = max(0, min(90, atoi(.@atcmd_parameters$[4])));
+		setd "srv_fm" + .@i, .@v;
+		setd "srv_fh" + .@i, .@h;
+		callsub L_Reply, .@req, "ok|" + .@v + "," + .@h;
 		end;
 	}
 
@@ -2296,6 +2444,10 @@ L_Cast:
 	if (getmapxy(.@sm$, .@sx, .@sy, BL_PC, .@aid) != 0)
 		return;
 	.@sp = readparam(Sp, .@cid);
+	.@nt = 0;	// 0.3.44 No buffs in town
+	if (getd("srv_nt" + (.@cid - .base)))
+		.@nt = getmapflag(.@sm$, MF_TOWN);
+	.@ig = getarraysize(srv_ig);	// 0.3.46 monsters unticked in Hunt
 	// the party, in buff order: char id, account id; .@ok = out on this map and alive
 	.@n = 0;
 	if (getd("@srv_qf_" + .@cid)) {
@@ -2347,6 +2499,8 @@ L_Cast:
 				&& (.@md != 2 || distance(.@sx, .@sy, .@d[UMOB_X], .@d[UMOB_Y]) > 9)
 				&& (.@md != 0 || .@pm$ != .@sm$ || distance(.@px, .@py, .@d[UMOB_X], .@d[UMOB_Y]) > 12))
 			continue;
+		if (.@ig && inarray(srv_ig, .@d[UMOB_CLASS]) >= 0 && inarray(.@ma, .@d[UMOB_TARGETID]) < 0)
+			continue;	// 0.3.46: unticked, and not after the party
 		.@ei[.@ne] = .@mob[.@q];
 		.@ex[.@ne] = .@d[UMOB_X];
 		.@ey[.@ne] = .@d[UMOB_Y];
@@ -2420,6 +2574,8 @@ L_Cast:
 			.@x = max(0, .@x);	// 0.3.11: && evaluates both sides too
 			if (.@sp < atoi(.@spl$[.@x]))
 				continue;	// not enough SP
+			if (.@c > 0 && .@nt && !.@heal)
+				continue;	// 0.3.44: no buffs in town, heals go on
 			if (.@c == 1) {	// self buff (0.3.8: also a party buff on one person, on itself; a heal below .@hl % HP)
 				if (.@heal) {
 					if (readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) >= .@hl)
@@ -2662,6 +2818,213 @@ L_Mode:
 		unitstopattack .@aid;	// a plain attack it was on before (unit_attack keeps going by itself)
 	} else if (getstatus(SC_ALL_PRONTERA_RECALL, 0, .@cid))
 		sc_end SC_ALL_PRONTERA_RECALL, .@aid;
+	// 0.3.46 Hunt: SC_ALL_GLASTHEIM_RECALL -> strategy own_target (no plain attack or rotation of the engine's): L_Hunt
+	// picks and attacks. Skills only has its own marker, and L_Cast does its attacks.
+	if (getd("@srv_hk_" + .@cid) && !.@so && .@md != 1 && .@md < 3) {
+		if (!getstatus(SC_ALL_GLASTHEIM_RECALL, 0, .@cid))
+			sc_start SC_ALL_GLASTHEIM_RECALL, 3600000, 1, 10000, SCSTART_NOAVOID|SCSTART_NOTICKDEF|SCSTART_NORATEDEF, .@aid;
+	} else if (getstatus(SC_ALL_GLASTHEIM_RECALL, 0, .@cid))
+		sc_end SC_ALL_GLASTHEIM_RECALL, .@aid;
+	return;
+
+// 0.3.46 Fly away (Hunt page), only in Roam: a random warp on the map, no item, that Servant alone. The engine leaves a
+// roaming one where it lands (population_engine.cpp pop_companion_follow_owner); any other mode is pulled back to you,
+// so those never do. When an MVP is within 12 cells, or its own HP is below the mark while a monster is on it (not
+// while it rests). At most every 8 s; never where the map forbids teleporting (warp "Random" itself doesn't ask).
+// Returns 1 when it flew.
+L_Fly:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@i = .@cid - .base;
+	.@fm = getd("srv_fm" + .@i);
+	.@fh = getd("srv_fh" + .@i);
+	if (getd("srv_m" + .@i) != 2 || (!.@fm && !.@fh) || !getbattleflag("population_engine_companion_roam"))
+		return 0;
+	if (readparam(Hp, .@cid) <= 0 || getd("@srv_fw_" + .@cid) - gettimetick(0) > 0)
+		return 0;
+	if (.@fh && readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) >= .@fh)
+		.@fh = 0;
+	if (!.@fm && !.@fh)
+		return 0;
+	if (getmapxy(.@m$, .@x, .@y, BL_PC, .@aid) != 0)
+		return 0;
+	if (getmapflag(.@m$, MF_NOTELEPORT))
+		return 0;
+	.@n = getareaunits(BL_MOB, .@m$, .@x - 14, .@y - 14, .@x + 14, .@y + 14, .@mob);
+	.@why$ = "";
+	for (.@q = 0; .@q < .@n && .@why$ == ""; .@q++) {
+		if (!unitexists(.@mob[.@q]))
+			continue;
+		deletearray .@d;
+		getunitdata .@mob[.@q], .@d;
+		if (.@d[UMOB_HP] <= 0)
+			continue;
+		if (.@fh && .@d[UMOB_TARGETID] == .@aid)
+			.@why$ = "its HP is low";
+		else if (.@fm && distance(.@x, .@y, .@d[UMOB_X], .@d[UMOB_Y]) <= 12 && getmonsterinfo(.@d[UMOB_CLASS], MOB_MVPEXP) > 0)
+			.@why$ = getmonsterinfo(.@d[UMOB_CLASS], MOB_NAME) + " is near";
+	}
+	if (.@why$ == "")
+		return 0;
+	setd "@srv_fw_" + .@cid, gettimetick(0) + 8000;
+	setd "@srv_ht_" + .@cid, 0;
+	unitstopattack .@aid;
+	warp "Random", 0, 0, .@cid;
+	dispbottom "Servant: " + strcharinfo(0, .@cid) + " flew away (" + .@why$ + ").";
+	return 1;
+
+// 0.3.46 Hunt: the plain attack while an unticked monster is near. The engine always takes the nearest one and can't be
+// told to leave a kind out while the game runs (its Targeting: Ignore is read at server start), so for that time L_Mode
+// switches its attack off and the target is picked here, every 0.25 s, Aggressive and Roam only:
+//   what is after the party first (unticked or not), else the nearest ticked one (Aggressive: within 12 cells of you,
+//   Roam: within 9 of itself, as L_Cast), kept until it is gone.
+// unitattack doesn't walk a player character (unit_attack_timer_sub only tells its client), so it is walked into reach.
+// None to attack: Aggressive comes back to you, Roam walks on (the engine stands at the monster it may not hit).
+// Skills only: L_Cast attacks and walks; here only the coming back / walking on.
+L_Hunt:
+	.@cid = getarg(0);
+	.@aid = getarg(1);
+	.@i = .@cid - .base;
+	.@md = getd("srv_m" + .@i);
+	.@on = getd("@srv_hk_" + .@cid);
+	if (!getarraysize(srv_ig) || (.@md != 0 && .@md != 2) || readparam(Hp, .@cid) <= 0
+			|| getmapxy(.@m$, .@x, .@y, BL_PC, .@aid) != 0) {
+		if (.@on)
+			setd "@srv_hk_" + .@cid, 0;
+		return;
+	}
+	.@now = gettimetick(0);
+	// how long it has stood still
+	if (getd("@srv_hx_" + .@cid) != .@x * 1000 + .@y) {
+		setd "@srv_hx_" + .@cid, .@x * 1000 + .@y;
+		setd "@srv_hs_" + .@cid, .@now;
+	}
+	.@near = 0;
+	if (getmapxy(.@pm$, .@px, .@py, BL_PC) == 0)
+		.@near = (.@pm$ == .@m$);
+	.@ma[0] = getcharid(3);
+	for (.@k = 0; .@k < @srv_cnt; .@k++)
+		.@ma[.@k + 1] = @srv_a[.@k];
+	.@old = getd("@srv_ht_" + .@cid);
+	.@skip = 0;
+	if (getd("@srv_hbt_" + .@cid) - .@now > 0)
+		.@skip = getd("@srv_hb_" + .@cid);
+	.@seen = 0;	// an unticked one the engine could take
+	.@t = 0;	// the pick, its rank (0 after the party, 1 not) and distance
+	.@tr = 9;
+	.@td = 999;
+	.@n = getareaunits(BL_MOB, .@m$, .@x - 14, .@y - 14, .@x + 14, .@y + 14, .@mob);
+	for (.@q = 0; .@q < .@n; .@q++) {
+		if (!unitexists(.@mob[.@q]))
+			continue;
+		deletearray .@d;
+		getunitdata .@mob[.@q], .@d;
+		if (.@d[UMOB_HP] <= 0)
+			continue;
+		.@r = (inarray(.@ma, .@d[UMOB_TARGETID]) < 0);
+		.@dd = distance(.@x, .@y, .@d[UMOB_X], .@d[UMOB_Y]);
+		if (.@r) {
+			.@in = 0;
+			if (.@md == 2)
+				.@in = 1;
+			else if (.@near)
+				.@in = (distance(.@px, .@py, .@d[UMOB_X], .@d[UMOB_Y]) <= 12);
+			if (!.@in)
+				continue;
+			if (inarray(srv_ig, .@d[UMOB_CLASS]) >= 0) {
+				.@seen = 1;
+				continue;
+			}
+			if (.@md == 2 && .@dd > 9)
+				continue;
+		}
+		if (.@mob[.@q] == .@skip)
+			continue;
+		if (.@mob[.@q] == .@old)
+			.@dd = -1;	// the one it is on already
+		if (.@r < .@tr || (.@r == .@tr && .@dd < .@td)) {
+			.@t = .@mob[.@q];
+			.@tr = .@r;
+			.@td = .@dd;
+			.@tx = .@d[UMOB_X];
+			.@ty = .@d[UMOB_Y];
+		}
+	}
+	if (.@seen)
+		setd "@srv_hh_" + .@cid, .@now + 1500;
+	else if (getd("@srv_hh_" + .@cid) - .@now <= 0) {	// gone for 1.5 s: the engine's own hunting again
+		if (.@on) {
+			setd "@srv_hk_" + .@cid, 0;
+			setd "@srv_ht_" + .@cid, 0;
+		}
+		return;
+	}
+	if (!.@on) {
+		// it may be sitting (the engine's rest; a script can't see that): still for 3 s, not at full HP / SP, nothing
+		// after the party -> left alone. Not resting after all: the engine moves it, and then this goes on.
+		if (.@tr > 0 && .@now - getd("@srv_hs_" + .@cid) >= 3000
+				&& (readparam(Hp, .@cid) * 100 / max(1, readparam(MaxHp, .@cid)) < 95 || readparam(Sp, .@cid) * 100 / max(1, readparam(MaxSp, .@cid)) < 95))
+			return;
+		setd "@srv_hk_" + .@cid, 1;
+		callsub L_Mode, .@cid, .@aid;
+	}
+	.@so = getd("srv_so" + .@i) && getd("@srv_q0_" + .@cid + "$") != "";
+	if (.@so && .@t)
+		return;	// L_Cast
+	if (.@t != .@old) {
+		setd "@srv_ht_" + .@cid, .@t;
+		setd "@srv_hw_" + .@cid, 0;
+	}
+	.@walk = (getd("@srv_hw_" + .@cid) - .@now <= 0);
+	if (!.@t) {
+		if (!.@so)
+			unitstopattack .@aid;	// what the engine had it on
+		if (!.@walk)
+			return;
+		if (.@md == 2) {
+			for (.@q = 0; .@q < 8; .@q++) {
+				.@tx = .@x + rand(-9, 9);
+				.@ty = .@y + rand(-9, 9);
+				if (.@tx < 1 || .@ty < 1 || distance(.@x, .@y, .@tx, .@ty) < 5)
+					continue;
+				if (!checkcell(.@m$, .@tx, .@ty, cell_chkpass))
+					continue;
+				unitstopwalk .@aid, USW_FORCE_STOP;
+				if (unitwalk(.@aid, .@tx, .@ty))
+					break;
+			}
+			setd "@srv_hw_" + .@cid, .@now + 2500;
+			return;
+		}
+		if (!.@near)
+			return;
+		.@dd = distance(.@x, .@y, .@px, .@py);
+		if (.@dd <= 3)
+			return;
+		setd "@srv_hw_" + .@cid, .@now + 1000;
+		unitstopwalk .@aid, USW_FORCE_STOP;
+		if (!unitwalk(.@aid, .@px - (.@px - .@x) * 2 / .@dd, .@py - (.@py - .@y) * 2 / .@dd))
+			unitwalk .@aid, .@px, .@py;
+		return;
+	}
+	// in reach as check_distance_client_bl has it (a circle), else walk to a cell inside it
+	.@rng = max(1, readparam(bAtkRange, .@cid));
+	.@dd = distance(.@x, .@y, .@tx, .@ty);
+	if (.@dd <= .@rng && (.@tx - .@x) * (.@tx - .@x) + (.@ty - .@y) * (.@ty - .@y) < (.@rng + 1) * (.@rng + 1)) {
+		unitattack .@aid, .@t, 1;	// again every look: the engine may have put its own target there meanwhile
+		return;
+	}
+	if (!.@walk)
+		return;
+	setd "@srv_hw_" + .@cid, .@now + 1000;
+	.@r = max(1, .@rng * 7 / 10);
+	unitstopwalk .@aid, USW_FORCE_STOP;
+	if (unitwalk(.@aid, .@tx - (.@tx - .@x) * .@r / .@dd, .@ty - (.@ty - .@y) * .@r / .@dd))
+		return;
+	if (unitwalk(.@aid, .@tx, .@ty))
+		return;
+	setd "@srv_hb_" + .@cid, .@t;	// no way to it: not this one for 5 s
+	setd "@srv_hbt_" + .@cid, .@now + 5000;
 	return;
 
 // 0.3.7 Roam: the engine keeps it in the companion's row (roam column). Read every 2 s for your Servants that are
@@ -2721,6 +3084,9 @@ L_Fast:
 			setd "@srv_gd_" + @srv_c[.@k], 1;	// 0.3.38 gear guard: it has been dead
 		if (getd("@srv_fx_" + @srv_c[.@k]) - gettimetick(0) > 0 && getd("srv_sk" + (@srv_c[.@k] - .base) + "$") != "")
 			callsub L_Skills, @srv_c[.@k], @srv_a[.@k];
+		if (callsub(L_Fly, @srv_c[.@k], @srv_a[.@k]))
+			continue;	// 0.3.46: in the air
+		callsub L_Hunt, @srv_c[.@k], @srv_a[.@k];	// 0.3.46
 		callsub L_Mode, @srv_c[.@k], @srv_a[.@k];
 		callsub L_Cast, @srv_c[.@k], @srv_a[.@k];
 		callsub L_PWatch, @srv_c[.@k], inarray(@srv_on, @srv_c[.@k]) < 0;	// 0.3.30 Persona
@@ -2782,6 +3148,9 @@ L_Path:
 		if (.@ch[.@st] < 0 && (.@last - 1 != 0 || .@bl < 10))
 			.@want = .@last - 1;	// (0.3.5: never back to Novice past base 10: the engine would roll it on again)
 	}
+	// Skip High Novice (4001): promote straight to High 1st class (.@ch[4]) — also rescues Servants already stuck as High Novice
+	if (.@want < 0 && .@cls == 4001 && .@ch[4] >= 0 && getd("@srv_hj_" + .@cid) != .@cls + 1)
+		.@want = .@ch[4];
 	// steps the engine has no rule for (population_engine.cpp kPopJobAdvanceTable), on their official gates
 	if (.@want < 0 && .@st == 1 && .@cls == .@ch[1] && .@ch[2] >= 0 && .@bl >= 40) {
 		if (.@cls == 4046 || .@cls == 24 || .@cls == 25)
@@ -2964,6 +3333,11 @@ L_Exp:
 	if (.@cls == 4302 || .@cls == 4303) {
 		.@rt[.@nr] = 2;	.@rq[.@nr] = 70;	.@nr++;
 	}
+	// 0.3.42: a 3rd class has its High class tier too (tools/merge_third.py); the engine moves a High class on only at
+	// job 70. Records from before the 2nd + High tiers were one (0.3.21) hold the 2nd class's 50 there.
+	if ((.@cls >= 4054 && .@cls <= 4059) || (.@cls >= 4066 && .@cls <= 4072)) {
+		.@rt[.@nr] = 1;	.@rq[.@nr] = 70;	.@nr++;
+	}
 	if (.@nr > 0) {
 		deletearray .@h$;
 		explode(.@h$, getd("srv_h" + .@i + "$"), ",");
@@ -3082,6 +3456,8 @@ L_KillShare:
 		.@bg = callsub(L_KGain, .@cid, 0);
 		.@jg = callsub(L_KGain, .@cid, 1);
 		callsub L_KSnap, .@cid;
+		if (srv_xp)
+			continue;	// 0.3.45: the game's own party share
 		if ((.@bg <= 0 && .@jg <= 0) || getcharid(1) == 0 || @srv_real != 1 || .@qr <= 0)
 			continue;
 		.@m$ = strcharinfo(3, .@cid);
@@ -3123,6 +3499,44 @@ L_KillShare:
 			callsub L_Snap;	// not counted again at your next kill
 		}
 	}
+	return;
+
+// 0.3.45 EXP mode: 1 when you and your Servants that are out are more than 15 levels apart (conf/inter_athena.conf
+// party_share_level; a script can't read it): the char server refuses / ends Even Share then. After L_Party.
+L_LvGap:
+	.@lo = BaseLevel;
+	.@hi = BaseLevel;
+	for (.@k = 0; .@k < @srv_cnt; .@k++) {
+		.@l = readparam(BaseLevel, @srv_c[.@k]);
+		if (.@l < 1)
+			continue;
+		.@lo = min(.@lo, .@l);
+		.@hi = max(.@hi, .@l);
+	}
+	return (.@hi - .@lo > 15);
+
+// The party's EXP option (every 2 s, after L_Party; only a party of you and your companions that you lead): Each Take
+// while Servant splits the EXP itself (or it is split twice); with srv_xp Even Share, which gives each its part with
+// its own gear's EXP bonus (party_exp_share -> pc_gainexp). Sent only when it changes; on only after two looks in a row,
+// so the char server has the levels.
+L_XpOpt:
+	if (!@srv_cnt || @srv_real != 1 || getpartyleader(getcharid(1), 2) != getcharid(0))
+		return;
+	.@op = 0;
+	if (srv_xp)
+		.@op = !callsub(L_LvGap);
+	if (@srv_et == getcharid(1) && @srv_eo == .@op) {
+		@srv_ew = 0;
+		return;
+	}
+	if (.@op && !@srv_ew) {
+		@srv_ew = 1;
+		return;
+	}
+	@srv_ew = 0;
+	party_changeoption getcharid(1), 0, .@op;
+	@srv_et = getcharid(1);
+	@srv_eo = .@op;
 	return;
 
 // 0.3.11: a Servant's EXP / levels now (for L_KillShare), and what it got since: getarg(1) 0 = base, 1 = job
@@ -3307,6 +3721,8 @@ L_Keep:
 	.@pool = $@srv_sp[min(200, .@lv)];
 	if ((.@ea & EAJL_UPPER) || (.@m4 >= EAJ_DRAGON_KNIGHT && .@m4 <= EAJ_SHADOW_CROSS) || (.@m4 >= EAJ_IMPERIAL_GUARD && .@m4 <= EAJ_ABYSS_CHASER))
 		.@pool += getbattleflag("transcendent_status_points");
+	else if (.@st == 6 && .@cls <= 4087)
+		.@pool += getbattleflag("transcendent_status_points");	// 0.3.43: a 3rd class came from a High class (the engine gives it the plain id): it keeps the 52
 	.@tpool = 0;
 	if (.@st == 7)
 		.@tpool = $@srv_tp[min(275, .@lv)] + getbattleflag("trait_points_job_change");	// a 4th job
