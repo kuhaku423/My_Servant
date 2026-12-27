@@ -973,7 +973,7 @@ L_DepartClear:
 			}
 			.@price = 200000;
 			if (.@t == 0)
-				.@price = 50000;
+				.@price = 1000;	// 0.3.49 (Sensei; was 50,000)
 			else if (.@t == 1)
 				.@price = 100000;
 			if (Zeny < .@price) {

@@ -914,7 +914,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         // buy a point for a tier it has finished (the game moved it on before its job level was full)
         // (always in its place; it works on the tier picked above, one the game moved it on from too early)
         const miss = missOf(sk.tier);
-        const price = sk.tier === 0 ? 50000 : sk.tier === 1 ? 100000 : 200000;
+        const price = sk.tier === 0 ? 1000 : sk.tier === 1 ? 100000 : 200000;
         const sure = buyAsk && buyAsk.cid === s.cid && buyAsk.tier === sk.tier && buyAsk.until > Date.now();
         const other = tiers.findIndex((t, i) => missOf(i) > 0);
         const why = sk.tier === tiers.length - 1 ? (other >= 0 ? `Pick the ${esc(tiers[other][0].replace(/_/g, ' '))} icon (red numbers): it is ${missOf(other)} points short` : 'Nothing to buy: points are bought for a tier it has left before its job level was full, and every tier it left is full')
@@ -1342,7 +1342,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
             render(); return;
         }
         if (act === 'skbuy' && sk && s && !busy) {
-            const t = sk.tier, price = t === 0 ? 50000 : t === 1 ? 100000 : 200000;
+            const t = sk.tier, price = t === 0 ? 1000 : t === 1 ? 100000 : 200000;
             if (!(buyAsk && buyAsk.cid === s.cid && buyAsk.tier === t && buyAsk.until > Date.now())) {
                 buyAsk = { cid: s.cid, tier: t, until: Date.now() + 5000 };
                 say(`1 skill point for ${price.toLocaleString()}z. Press Sure? to buy.`);
