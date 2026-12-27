@@ -224,7 +224,7 @@ button { cursor: pointer; } button:disabled { cursor: default; }
 .eq .en.off { color: #c4bfd8; font-weight: 400; }
 .igrid { height: 160px; flex: none; overflow-y: auto; scrollbar-gutter: stable; display: grid; grid-template-columns: repeat(auto-fill, 38px); grid-auto-rows: 38px; gap: 4px; align-content: start;
     padding: 4px; border-radius: 9px; background: #faf8ff; border: 1px solid #eee9fa; }
-.igrid.small { height: 48px; }
+.igrid.small { height: 48px; } .igrid.its { height: 110px; } .gemr { display: flex; align-items: center; gap: 10px; flex: none; }   /* 0.3.48 */
 .igrid .hint { grid-column: 1 / -1; }
 .ib { position: relative; width: 38px; height: 38px; border-radius: 7px; background: #fff; border: 1px solid #e4def6; display: flex; align-items: center; justify-content: center; user-select: none; }
 .ib:hover { border-color: #7aa6f0; background: #f2f7ff; }
@@ -728,10 +728,10 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         try {
             const r = await ask(`items ${cid}`);
             if (!r.ok) { say(r.rest, 'err'); return; }
-            const [rm, po, am, mi] = r.rest.split('|');
+            const [rm, po, am, mi, ge] = r.rest.split('|');
             const pe = t => (t || '').split(';').filter(Boolean).map(e => { const n = e.split(':').map(Number); return { idx: n[0], id: n[1], amount: n[2], worn: n[3], type: n.length > 4 ? n[4] : -1, ref: 0, cards: [0, 0, 0, 0], grade: 0, pos: 0 }; })
                 .filter(g => Number.isFinite(g.idx)).sort((a, b) => (a.type - b.type) || (a.id - b.id) || (a.idx - b.idx));
-            items = { cid, room: parseRoom(rm), po: pe(po), am: pe(am), mine: pe(mi) };
+            items = { cid, room: parseRoom(rm), po: pe(po), am: pe(am), mine: pe(mi), ge: pe(ge) };   // 0.3.48 ge: gemstones
         } catch { say('The server did not answer.', 'err'); }
     }
     function itemsHtml(s) {
@@ -740,18 +740,19 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         const box = (g, act, key) => `<div class="ib${g.worn ? ' worn' : ''}" data-dbl="${act}" data-v="${g.idx}" data-info="${key}${g.idx}" data-src="${key}" draggable="true" title="${esc(nm(g))} × ${g.amount}${g.worn ? ' (in use)' : ''}"><img data-icon="${g.id}" alt=""><span class="am">${g.amount}</span></div>`;
         const rm = items.room;
         return `${wbar(rm)}
-            ${rm.inv ? '' : '<div class="need" title="Off, the game gives it free potions and ammo and ignores these">Settings → Population → "Companion inventory" is off.</div>'}
+            ${rm.inv ? '' : '<div class="need" title="Off, the game gives it free potions and ammo, needs no gemstones, and ignores these">Settings → Population → "Companion inventory" is off.</div>'}
             <div class="gh">Healing Item ${cnt(items.po.length, 10)}<span class="thrs">${thrHtml(s, 'dh', 'HP', 'Drinks an HP potion below this HP (the game itself: 40%)')}${thrHtml(s, 'ds', 'SP', 'Drinks an SP potion below this SP (the game itself: 20%)')}</span></div>
             ${slotsHtml(items.po.map(g => box(g, 'off', 'p')), 10, 'its')}
             <div class="gh">Ammo ${cnt(items.am.length, 10)}</div>
             ${slotsHtml(items.am.map(g => box(g, 'off', 'a')), 10, 'its')}
-            <div class="gh">Your healing items and ammo</div>
-            <div class="igrid" data-drop="myitems" data-scroll="ilist:${s.cid}">${items.mine.length ? items.mine.map(g => box(g, 'give', 'i')).join('') : '<div class="hint">No healing items or ammo in your bag (ammo you have equipped is not listed).</div>'}</div>
+            <div class="gemr"><div class="gh">Gemstones</div>${slotsHtml(items.ge.map(g => box(g, 'off', 'g')), 3, 'its')}</div>
+            <div class="gh">Your healing items, ammo and gemstones</div>
+            <div class="igrid its" data-drop="myitems" data-scroll="ilist:${s.cid}">${items.mine.length ? items.mine.map(g => box(g, 'give', 'i')).join('') : '<div class="hint">No healing items, ammo or gemstones in your bag (ammo you have equipped is not listed).</div>'}</div>
 `;
     }
     function itemOf(key) {
         if (!key) return null;
-        if ('pai'.includes(key[0])) { if (!items) return null; const idx = +key.slice(1), l = key[0] === 'p' ? items.po : key[0] === 'a' ? items.am : items.mine; return l.find(g => g.idx === idx) || null; }
+        if ('paig'.includes(key[0])) { if (!items) return null; const idx = +key.slice(1), l = key[0] === 'p' ? items.po : key[0] === 'a' ? items.am : key[0] === 'g' ? items.ge : items.mine; return l.find(g => g.idx === idx) || null; }
         if (!gear) return null;
         const idx = +key.slice(1), list = key[0] === 'm' ? gear.mine : key[0] === 'b' ? gear.bag : gear.worn;
         return list.find(g => g.idx === idx) || (key[0] === 'w' ? gear.bag.find(g => g.idx === idx) : null);
@@ -1583,7 +1584,7 @@ const parseGear = t => (t || '').split(';').filter(Boolean).map(e => { const n =
         if (k === 'bag') return d.src === 'w' ? 'unwear' : d.src === 'm' ? 'give' : null;
         if (k === 'mine') return d.src === 'w' || d.src === 'b' ? 'off' : null;
         if (k === 'its') return d.src === 'i' ? 'give' : null;                    // Items tab: yours into its potions / ammo
-        if (k === 'myitems') return d.src === 'p' || d.src === 'a' ? 'off' : null;
+        if (k === 'myitems') return d.src === 'p' || d.src === 'a' || d.src === 'g' ? 'off' : null;
         return null;
     };
     root.addEventListener('dragover', ev => {

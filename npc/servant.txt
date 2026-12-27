@@ -137,6 +137,9 @@
 //= 0.3.47: Servant Combat window. The ticks are each Servant's own now: srv_ig<i>[] (your character); op mobs <cid> /
 //=        mob <cid> <id> / mall <cid> <0|1> / mapp <cid> (its ticks for this map to all your Servants). The one list
 //=        of 0.3.46, srv_ig[], is copied to every Servant once and then deleted (L_IgMig).
+//= 0.3.48: skills that only buff the caster (Improve Concentration, Sight, Ruwach ...) are Self Buffs now; picks saved
+//=        in another list move over once (L_UMig, srv_uv<i>). Riding mounts at once (L_Mount). Gemstones 715-717: op
+//=        give / items (5th list).
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -1817,8 +1820,10 @@ L_DepartClear:
 				.@kind = 1;
 			else if (.@t == IT_AMMO)
 				.@kind = 2;
+			else if (.@id >= 715 && .@id <= 717)
+				.@kind = 3;	// 0.3.48 Yellow / Red / Blue Gemstone
 			if (.@kind < 0) {
-				callsub L_Reply, .@req, "err|Only equipment, potions and ammo go in its bag.";
+				callsub L_Reply, .@req, "err|Only equipment, potions, ammo and gemstones go in its bag.";
 				end;
 			}
 			if (@inventorylist_equip[.@j]) {
@@ -1919,6 +1924,7 @@ L_DepartClear:
 			.@n1 = getvar(@inventorylist_count, .@cid);
 			.@po$ = "";
 			.@am$ = "";
+			.@ge$ = "";
 			for (.@q = 0; .@q < .@n1; .@q++) {
 				.@id = getvar(@inventorylist_id[.@q], .@cid);
 				.@t = getiteminfo(.@id, ITEMINFO_TYPE);
@@ -1927,18 +1933,20 @@ L_DepartClear:
 					.@po$ += (.@po$ != "" ? ";" : "") + .@e$;
 				else if (.@t == IT_AMMO)
 					.@am$ += (.@am$ != "" ? ";" : "") + .@e$;
+				else if (.@id >= 715 && .@id <= 717)
+					.@ge$ += (.@ge$ != "" ? ";" : "") + .@e$;	// 0.3.48
 			}
 			getinventorylist();
 			.@mine$ = "";
 			for (.@q = 0; .@q < @inventorylist_count; .@q++) {
 				.@t = getiteminfo(@inventorylist_id[.@q], ITEMINFO_TYPE);
-				if (.@t != IT_HEALING && .@t != IT_AMMO)
+				if (.@t != IT_HEALING && .@t != IT_AMMO && (@inventorylist_id[.@q] < 715 || @inventorylist_id[.@q] > 717))
 					continue;
 				if (@inventorylist_equip[.@q] || @inventorylist_bound[.@q] || @inventorylist_expire[.@q])
 					continue;
 				.@mine$ += (.@mine$ != "" ? ";" : "") + @inventorylist_idx[.@q] + ":" + @inventorylist_id[.@q] + ":" + @inventorylist_amount[.@q] + ":0:" + .@t;
 			}
-			callsub L_Reply, .@req, "ok|" + .@rm$ + "|" + .@po$ + "|" + .@am$ + "|" + .@mine$;
+			callsub L_Reply, .@req, "ok|" + .@rm$ + "|" + .@po$ + "|" + .@am$ + "|" + .@mine$ + "|" + .@ge$;
 			end;
 		}
 
@@ -2336,6 +2344,9 @@ L_Mount:
 			continue;
 		setoption .@op[.@q], 0, .@cid;
 	}
+	// 0.3.48: the engine mounts only when it appears / changes job; Riding learned while it is out mounts here
+	if (compare(.@has$, ",63,") && !checkoption(OPTION_RIDING, .@cid) && !checkoption(OPTION_DRAGON, .@cid))
+		setoption OPTION_RIDING, 1, .@cid;
 	return;
 
 // The engine lists a companion's skill rotation when it appears: a change of its skill choice lists it again.
@@ -4105,9 +4116,58 @@ L_VSet:
 	}
 	return;
 L_UGet:
+	if (!getd("srv_uv" + getarg(0)))
+		callsub L_UMig, getarg(0);
 	return callsub(L_VGet, "srv_u", getarg(0));
 L_USet:
 	callsub L_VSet, "srv_u", getarg(0), getarg(1);
+	return;
+// 0.3.48, once per Servant: Party Buff picks that are a Self Buff (or an Attack: Voice of Siren) now go to the end of
+// that list, with their level; one already there, or past the list's size, is dropped.
+L_UMig:
+	.@i = getarg(0);
+	setd "srv_uv" + .@i, 1;
+	.@u$ = callsub(L_VGet, "srv_u", .@i);
+	if (.@u$ == "")
+		return;
+	explode(.@g$, .@u$, ";");
+	if (getarraysize(.@g$) < 4 || .@g$[2] == "-" || .@g$[2] == "")
+		return;
+	for (.@c = 0; .@c < 2; .@c++) {
+		.@l$[.@c] = (.@g$[.@c] == "-" ? "" : .@g$[.@c]);
+		.@n[.@c] = 0;
+		if (.@l$[.@c] != "") {
+			deletearray .@x$;
+			explode(.@x$, .@l$[.@c], ",");
+			.@n[.@c] = getarraysize(.@x$);
+		}
+	}
+	explode(.@e$, .@g$[2], ",");
+	.@p$ = "";
+	.@mv = 0;
+	for (.@q = 0; .@q < getarraysize(.@e$); .@q++) {
+		.@sid = atoi(.@e$[.@q]);	// "id:lv": atoi stops at the ":"
+		.@cs$ = getd("$@srv_cs_" + .@sid + "$");
+		.@to = -1;
+		if (.@cs$ != "") {
+			if (charat(.@cs$, 0) == "a")
+				.@to = 0;
+			else if (charat(.@cs$, 0) == "s")
+				.@to = 1;
+		}
+		if (.@to < 0) {
+			.@p$ += (.@p$ != "" ? "," : "") + .@e$[.@q];
+			continue;
+		}
+		.@mv = 1;
+		if (.@n[.@to] >= (.@to ? 20 : 10) || compare("," + .@l$[.@to] + ",", "," + .@sid + ":")
+				|| compare("," + .@l$[.@to] + ",", "," + .@sid + ","))
+			continue;
+		.@l$[.@to] = .@l$[.@to] + (.@l$[.@to] != "" ? "," : "") + .@e$[.@q];
+		.@n[.@to]++;
+	}
+	if (.@mv)
+		callsub L_VSet, "srv_u", .@i, (.@l$[0] != "" ? .@l$[0] : "-") + ";" + (.@l$[1] != "" ? .@l$[1] : "-") + ";" + (.@p$ != "" ? .@p$ : "-") + ";" + .@g$[3];
 	return;
 
 // Answer a window request, in parts of 180 characters.
