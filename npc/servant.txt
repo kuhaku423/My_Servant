@@ -140,6 +140,7 @@
 //= 0.3.48: skills that only buff the caster (Improve Concentration, Sight, Ruwach ...) are Self Buffs now; picks saved
 //=        in another list move over once (L_UMig, srv_uv<i>). Riding mounts at once (L_Mount). Gemstones 715-717: op
 //=        give / items (5th list).
+//= 0.3.49: that list takes every item skills use up, not only gemstones ($@srv_cat[], servant_cast.txt), 10 stacks.
 //================================================================================
 
 -	script	Servant::MyServant	-1,{
@@ -1820,10 +1821,10 @@ L_DepartClear:
 				.@kind = 1;
 			else if (.@t == IT_AMMO)
 				.@kind = 2;
-			else if (.@id >= 715 && .@id <= 717)
-				.@kind = 3;	// 0.3.48 Yellow / Red / Blue Gemstone
+			else if (inarray($@srv_cat, .@id) >= 0)
+				.@kind = 3;	// 0.3.49 what skills use up: gemstones, bottles, amulets, traps ...
 			if (.@kind < 0) {
-				callsub L_Reply, .@req, "err|Only equipment, potions, ammo and gemstones go in its bag.";
+				callsub L_Reply, .@req, "err|Only equipment, potions, ammo and items its skills use up go in its bag.";
 				end;
 			}
 			if (@inventorylist_equip[.@j]) {
@@ -1871,7 +1872,10 @@ L_DepartClear:
 			.@n1 = getvar(@inventorylist_count, .@cid);
 			.@before = 0;
 			.@has = 0;
+			.@ca = 0;
 			for (.@q = 0; .@q < .@n1; .@q++) {
+				if (inarray($@srv_cat, getvar(@inventorylist_id[.@q], .@cid)) >= 0)
+					.@ca++;
 				if (getvar(@inventorylist_id[.@q], .@cid) == .@id) {
 					.@before += getvar(@inventorylist_amount[.@q], .@cid);
 					.@has = 1;
@@ -1887,6 +1891,10 @@ L_DepartClear:
 			}
 			if (.@kind == 2 && !.@has && atoi(.@rm$[4]) >= 10) {
 				callsub L_Reply, .@req, "err|" + .@nm$ + "'s 10 ammo slots are full.";
+				end;
+			}
+			if (.@kind == 3 && !.@has && .@ca >= 10) {
+				callsub L_Reply, .@req, "err|" + .@nm$ + "'s 10 skill item slots are full.";
 				end;
 			}
 			if (!delitemidx(.@idx, .@n)) {
@@ -1933,14 +1941,14 @@ L_DepartClear:
 					.@po$ += (.@po$ != "" ? ";" : "") + .@e$;
 				else if (.@t == IT_AMMO)
 					.@am$ += (.@am$ != "" ? ";" : "") + .@e$;
-				else if (.@id >= 715 && .@id <= 717)
+				else if (inarray($@srv_cat, .@id) >= 0)
 					.@ge$ += (.@ge$ != "" ? ";" : "") + .@e$;	// 0.3.48
 			}
 			getinventorylist();
 			.@mine$ = "";
 			for (.@q = 0; .@q < @inventorylist_count; .@q++) {
 				.@t = getiteminfo(@inventorylist_id[.@q], ITEMINFO_TYPE);
-				if (.@t != IT_HEALING && .@t != IT_AMMO && (@inventorylist_id[.@q] < 715 || @inventorylist_id[.@q] > 717))
+				if (.@t != IT_HEALING && .@t != IT_AMMO && inarray($@srv_cat, @inventorylist_id[.@q]) < 0)
 					continue;
 				if (@inventorylist_equip[.@q] || @inventorylist_bound[.@q] || @inventorylist_expire[.@q])
 					continue;
